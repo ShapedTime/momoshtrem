@@ -32,7 +32,7 @@ export function AskHello() {
   );
 }
 
-/** Without ANTHROPIC_API_KEY (`/recommendations/home` `configured: false`): what Ask needs. Past conversations still read. */
+/** Without an Anthropic key (`/recommendations/home` `configured: false`): what Ask needs. Past conversations still read. */
 export function AskNotConfigured() {
   return (
     <EmptyState
@@ -41,11 +41,11 @@ export function AskNotConfigured() {
       headingLevel="h1"
       actions={
         <ButtonLink href="/settings?section=ai" variant="secondary">
-          Settings › AI
+          Settings › AI & picks
         </ButtonLink>
       }
     >
-      Add ANTHROPIC_API_KEY to the server’s .env and restart it. Your library, torrents and Infuse work without it.
+      Add one in Settings › AI & picks and Ask is ready at once. Your library, torrents and Infuse work without it.
     </EmptyState>
   );
 }

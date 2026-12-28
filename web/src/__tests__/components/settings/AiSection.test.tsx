@@ -1,9 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MembersGate } from '@/components/members/MembersGate';
-import { ToastProvider } from '@/components/ui';
+import { ConfirmProvider, ToastProvider } from '@/components/ui';
 import { AiSection } from '@/components/settings/AiSection';
-import type { AiSettings, AiSettingsPatch, AiUsage, Member, TraktState } from '@/lib/api/contract';
+import type { AiKeyStatus, AiSettings, AiSettingsPatch, AiUsage, Member, TraktState } from '@/lib/api/contract';
 import { AI_SETTINGS } from '@/mocks/fixtures/settings';
 
 /** Settings › AI & picks (#159): partial saves, the budget's errors, and no key. */
@@ -14,6 +14,9 @@ const answer = (status: number, body?: unknown) => ({ ok: status < 300, status, 
 afterEach(() => {
   global.fetch = originalFetch;
 });
+
+const SAVED_KEY: AiKeyStatus = { source: 'saved', updated_at: '2026-10-02T19:30:00Z', can_store: true, unreadable: false };
+const NO_KEY: AiKeyStatus = { ...SAVED_KEY, source: 'none', updated_at: null };
 
 function usage(overrides: Partial<AiUsage> = {}): AiUsage {
   return {
@@ -36,8 +39,8 @@ function usage(overrides: Partial<AiUsage> = {}): AiUsage {
   };
 }
 
-/** GET /settings/ai answers the fixture, the usage `usageBody`; PUT answers `put(body)`. */
-function renderSection({ put = (body: AiSettingsPatch) => answer(200, { ...AI_SETTINGS, ...body }), usageBody = usage() } = {}) {
+/** GET /settings/ai answers the fixture, the usage `usageBody`, the key `keyBody`; PUT answers `put(body)`. */
+function renderSection({ put = (body: AiSettingsPatch) => answer(200, { ...AI_SETTINGS, ...body }), usageBody = usage(), keyBody = SAVED_KEY } = {}) {
   const puts: AiSettingsPatch[] = [];
   global.fetch = jest.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -47,12 +50,15 @@ function renderSection({ put = (body: AiSettingsPatch) => answer(200, { ...AI_SE
       return Promise.resolve(put(body));
     }
     if (url.endsWith('/api/settings/ai/usage')) return Promise.resolve(answer(200, usageBody));
+    if (url.endsWith('/api/settings/ai/key')) return Promise.resolve(answer(200, keyBody));
     return Promise.resolve(answer(200, AI_SETTINGS satisfies AiSettings));
   }) as typeof fetch;
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <ToastProvider>
-        <AiSection />
+        <ConfirmProvider>
+          <AiSection />
+        </ConfirmProvider>
       </ToastProvider>
     </QueryClientProvider>
   );
@@ -122,13 +128,16 @@ describe('AiSection', () => {
         return Promise.resolve(answer(200, served));
       }
       if (String(input).endsWith('/api/settings/ai/usage')) return Promise.resolve(answer(200, usage()));
+      if (String(input).endsWith('/api/settings/ai/key')) return Promise.resolve(answer(200, SAVED_KEY));
       return Promise.resolve(answer(200, served));
     }) as typeof fetch;
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={client}>
         <ToastProvider>
-          <AiSection />
+          <ConfirmProvider>
+            <AiSection />
+          </ConfirmProvider>
         </ToastProvider>
       </QueryClientProvider>
     );
@@ -145,7 +154,7 @@ describe('AiSection', () => {
   });
 
   it('without a key, turns the picks controls off and still saves the classifier', async () => {
-    const puts = renderSection({ usageBody: usage({ configured: false }) });
+    const puts = renderSection({ usageBody: usage({ configured: false }), keyBody: NO_KEY });
     expect(await screen.findByText('No Anthropic key on this server')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
     expect(screen.getByRole('switch', { name: 'Write personal picks' })).toBeDisabled();
@@ -178,6 +187,7 @@ describe('AiSection in a household (#239)', () => {
       const url = String(input);
       if (url === '/api/members') return Promise.resolve(answer(200, { items: members }));
       if (url.endsWith('/api/settings/ai/usage')) return Promise.resolve(answer(200, usageBody));
+      if (url.endsWith('/api/settings/ai/key')) return Promise.resolve(answer(200, SAVED_KEY));
       // The section reads only the state
       if (url.endsWith('/api/integrations/trakt') && traktState) return Promise.resolve(answer(200, { state: traktState }));
       return Promise.resolve(answer(200, AI_SETTINGS));
@@ -186,7 +196,9 @@ describe('AiSection in a household (#239)', () => {
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <ToastProvider>
           <MembersGate initialMemberId={1}>
-            <AiSection />
+            <ConfirmProvider>
+              <AiSection />
+            </ConfirmProvider>
           </MembersGate>
         </ToastProvider>
       </QueryClientProvider>

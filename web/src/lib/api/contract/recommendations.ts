@@ -3,7 +3,7 @@ import type { SimilarTitle } from './titles';
 
 /**
  * Recommendations and Ask momoshtrem (PLAN §6 "Recommendations (R1–R3)"; #9).
- * Picks need ANTHROPIC_API_KEY and `rec_enabled`; Ask needs the key only.
+ * Picks need an Anthropic key (Settings › AI & picks, or the env) and `rec_enabled`; Ask needs the key only.
  */
 
 /**
@@ -139,7 +139,7 @@ export interface RunDetail extends RunProgress {
  * succeeded run `run` is null and the web keeps its trending fallback.
  */
 export interface RecommendationsHome {
-  /** ANTHROPIC_API_KEY is set. False: hide the Ask entries too; true with `enabled` false: picks are switched off, Ask still works. */
+  /** There's an Anthropic key. False: hide the Ask entries too; true with `enabled` false: picks are switched off, Ask still works. */
   configured: boolean;
   /** `configured` and `rec_enabled`. */
   enabled: boolean;

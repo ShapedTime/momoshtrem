@@ -9,6 +9,21 @@ export type ClassifierModel = 'claude-haiku-5-5' | 'claude-sonnet-5-5' | 'claude
 export type RecSchedule = 'nightly' | 'weekly' | 'manual';
 export type AiFeature = 'recs' | 'ask' | 'classifier';
 
+/**
+ * GET, PUT and DELETE /settings/ai/key (#287): what may be known about the Anthropic key every AI feature
+ * uses. Never the key, nor any part of it: PUT takes `{api_key}` and answers this too.
+ */
+export interface AiKeyStatus {
+  /** Where the key in use comes from: saved in Settings (it wins), or ANTHROPIC_API_KEY. */
+  source: 'saved' | 'env' | 'none';
+  /** When the saved key was saved. */
+  updated_at: Timestamp | null;
+  /** The server has a valid SECRET_KEY; without it PUT answers 503. */
+  can_store: boolean;
+  /** A key is saved, but SECRET_KEY changed or is gone. The env's is used, if there is one. */
+  unreadable: boolean;
+}
+
 /** GET/PUT /settings/ai: app_settings key `ai`. Readable and writable without an API key. */
 export interface AiSettings {
   /** The master switch for picks: shelves, hero picks, runs and title reasons. Ask doesn't depend on it. */
@@ -28,7 +43,7 @@ export type AiSettingsPatch = Partial<AiSettings>;
 
 /** GET /settings/ai/usage: this server-local month. */
 export interface AiUsage {
-  /** ANTHROPIC_API_KEY is set. */
+  /** There's an Anthropic key, saved in Settings or from the env. */
   configured: boolean;
   /** "2026-10" */
   month: string;

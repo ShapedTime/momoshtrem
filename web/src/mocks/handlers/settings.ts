@@ -16,11 +16,15 @@ import { downloadsUsage } from '../fixtures/downloads';
 import { aiUsage } from '../fixtures/recommendations';
 import {
   cloneStorage,
+  mockAiKey,
   mockAiSettings,
   mockStorageDocument,
   QUALITY_PROFILE,
+  removeMockAiKey,
+  resetMockAiKey,
   resetMockAiSettings,
   resetMockStorage,
+  saveMockAiKey,
   type StorageDocument,
   storageCaps,
   STORAGE_MIN_BYTES,
@@ -42,8 +46,9 @@ export { mockAiSettings };
 /** This page's quality profile as Settings › Quality saved it (torrent search ranks with it). */
 export const getMockQualityProfile = () => profile;
 
-/** Tests: back to the fixture's AI settings, quality profile and storage settings. */
+/** Tests: back to the fixture's AI key and settings, quality profile and storage settings. */
 export function resetMockSettings(): void {
+  resetMockAiKey();
   resetMockAiSettings();
   resetMockStorage();
   profile = { ...QUALITY_PROFILE };
@@ -272,6 +277,32 @@ export const settingsHandlers = [
       patch[field] = body[field];
     }
     return HttpResponse.json(updateMockAiSettings(patch as AiSettingsPatch));
+  }),
+  http.get('*/api/settings/ai/key', async () => {
+    await latency();
+    return HttpResponse.json(mockAiKey());
+  }),
+  // As the backend: no error quotes what was sent. Anything that starts like a key passes Anthropic's test here
+  http.put('*/api/settings/ai/key', async ({ request }) => {
+    await latency();
+    const body = await jsonBody(request);
+    if (!isRecord(body)) return apiError(400, 'bad_request', 'Send the key as a JSON object: {"api_key": "…"}.');
+    if (!mockAiKey().can_store) return apiError(503, 'unavailable', 'Saving a key needs SECRET_KEY in the server’s .env: it encrypts the key.');
+    const sent = typeof body.api_key === 'string' ? body.api_key.trim() : null;
+    const refused = (message: string) => apiError(422, 'validation_error', message, { field: 'api_key' });
+    if (sent === null) return refused('api_key must be a string');
+    if (sent === '') return refused('Paste an API key.');
+    if (scenario() === 'ai-key-unchecked') {
+      return apiError(502, 'anthropic_unavailable', 'Couldn’t reach Anthropic to test the key, so it wasn’t saved. Try again in a minute.');
+    }
+    if (!sent.startsWith('sk-ant-')) {
+      return refused('Anthropic doesn’t accept that key. Check that you copied all of it, and that it hasn’t expired or been deleted.');
+    }
+    return HttpResponse.json(saveMockAiKey());
+  }),
+  http.delete('*/api/settings/ai/key', async () => {
+    await latency();
+    return HttpResponse.json(removeMockAiKey());
   }),
   http.get('*/api/settings/ai/usage', async () => {
     await latency();

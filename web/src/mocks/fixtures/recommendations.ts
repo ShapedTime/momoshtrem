@@ -877,7 +877,7 @@ const fail = (status: number, code: string, message: string, resetsAt?: number):
 /** POST /recommendations/refresh: a manual run, or the active one; the checks in PLAN §6's order. */
 export function refreshRecommendations(now = Date.now()): RecsResult<{ run_id: number }> {
   const s = current(now);
-  if (!aiConfigured()) return fail(503, 'unavailable', 'Picks need an ANTHROPIC_API_KEY.');
+  if (!aiConfigured()) return fail(503, 'unavailable', 'There’s no Anthropic key. Add one in Settings › AI & picks.');
   if (!mockAiSettings().rec_enabled) return fail(409, 'recs_disabled', 'Personal picks are off. Turn them on in Settings › AI & picks.');
   const active = activeRun(s);
   if (active) return { ok: true, value: { run_id: active.id } };
@@ -1130,7 +1130,7 @@ function askEvents(ctx: ReadContext, thread: MockThread, turn: MockTurn, set: As
  */
 export function startAsk(library: MockLibrary, body: { thread_id?: number; message: string }, now = Date.now()): RecsResult<AskStart> {
   const s = current(now);
-  if (!aiConfigured()) return fail(503, 'unavailable', 'Ask momoshtrem needs an ANTHROPIC_API_KEY.');
+  if (!aiConfigured()) return fail(503, 'unavailable', 'There’s no Anthropic key. Add one in Settings › AI & picks.');
   let thread = body.thread_id === undefined ? undefined : s.threads.find((t) => t.id === body.thread_id);
   if (body.thread_id !== undefined && !thread) return fail(404, 'not_found', 'That conversation doesn’t exist.');
   if (thread && thread.turns.length >= THREAD_MAX_TURNS) return fail(409, 'thread_full', 'This conversation is full. Start a new one.');

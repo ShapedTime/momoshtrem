@@ -5,12 +5,13 @@ import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw, Sparkles } from 'lucide-react';
 import { useMembers } from '@/components/members/MembersGate';
-import { Banner, Button, LoadingRegion, Skeleton, useToast } from '@/components/ui';
+import { Banner, Button, LoadingRegion, Skeleton, useConfirm, useToast } from '@/components/ui';
+import { useRemoveAiKey, useSaveAiKey } from '@/hooks/useAiKey';
 import { useNow } from '@/hooks/useNow';
 import { isApiError } from '@/lib/api/client';
 import type { AiSettingsPatch } from '@/lib/api/contract';
 import { isActiveRun, recApi, recKeys, recRunQuery } from '@/lib/api/endpoints/recommendations';
-import { aiSettingsQuery, aiUsageQuery, settingsApi, settingsKeys } from '@/lib/api/endpoints/settings';
+import { aiKeyQuery, aiSettingsQuery, aiUsageQuery, settingsApi, settingsKeys } from '@/lib/api/endpoints/settings';
 import { traktIntegrationQuery } from '@/lib/api/endpoints/trakt';
 import {
   aiChanges,
@@ -27,7 +28,9 @@ import {
   runToastBody,
   withEdits,
 } from '@/lib/settings/ai';
+import { KEY_SAVED_TOAST, keyProblem, keyRemovedToast, REMOVE_KEY_CONFIRM } from '@/lib/settings/ai-key';
 import { BudgetCard } from './ai/BudgetCard';
+import { KeyCard } from './ai/KeyCard';
 import { MappingCard } from './ai/MappingCard';
 import { PicksCard } from './ai/PicksCard';
 import { SaveBar } from './SaveBar';
@@ -53,6 +56,7 @@ function showField(field: AiField) {
 function AiSkeleton() {
   return (
     <LoadingRegion label="Loading AI & picks" className="flex flex-col gap-4 lg:gap-5">
+      <Skeleton height={150} className="rounded-lg" />
       <Skeleton height={420} className="rounded-lg" />
       <Skeleton height={310} className="rounded-lg" />
       <Skeleton height={200} className="rounded-lg" />
@@ -61,11 +65,12 @@ function AiSkeleton() {
 }
 
 /**
- * AI & picks (screens/settings/ai-*): personal picks (the master switch,
- * schedule, model, Run now), the monthly budget with this month's spend, and
- * episode mapping's classifier. Edits stay local until Save sends only what
- * changed (PUT /settings/ai is partial); a 422 shows next to the field it
- * names. Without an Anthropic key the picks controls are off, and the rest
+ * AI & picks (screens/settings/ai-*): the Claude API key (#287), which saves
+ * on its own, personal picks (the master switch, schedule, model, Run now),
+ * the monthly budget with this month's spend, and episode mapping's
+ * classifier. Edits stay local until Save sends only what changed
+ * (PUT /settings/ai is partial); a 422 shows next to the field it names.
+ * Without an Anthropic key the picks controls are off, and the rest
  * still saves. With household members (#239) the runs are the viewer's, and
  * the budget splits picks and Ask by person.
  */
@@ -73,8 +78,12 @@ export function AiSection() {
   const queryClient = useQueryClient();
   const router = useRouter();
   const { toast } = useToast();
+  const confirm = useConfirm();
   const settings = useQuery(aiSettingsQuery());
   const usage = useQuery(aiUsageQuery());
+  const key = useQuery(aiKeyQuery());
+  const saveKey = useSaveAiKey();
+  const removeKey = useRemoveAiKey();
   const household = useMembers();
   // The viewer's Trakt: the schedule runs only for a connected member (the Trakt section polls; this reads along)
   const trakt = useQuery({ ...traktIntegrationQuery(), refetchInterval: false });
@@ -131,7 +140,7 @@ export function AiSection() {
     },
   });
 
-  if (settings.isPending || usage.isPending) return <AiSkeleton />;
+  if (settings.isPending || usage.isPending || key.isPending) return <AiSkeleton />;
 
   if (settings.isError) {
     return (
@@ -175,6 +184,25 @@ export function AiSection() {
         : `Couldn’t save: ${save.error.message} Try again in a moment.`
       : null;
 
+  // Why Run now couldn't start may no longer hold with another key
+  const storeKey = async (readKey: () => string) => {
+    await saveKey.mutateAsync(readKey);
+    refresh.reset();
+    toast({ tone: 'ready', ...KEY_SAVED_TOAST });
+  };
+  const forgetKey = async () => {
+    if (!(await confirm({ ...REMOVE_KEY_CONFIRM, tone: 'danger' }))) return false;
+    try {
+      const status = await removeKey.mutateAsync();
+      refresh.reset();
+      toast({ tone: 'info', ...keyRemovedToast(status) });
+      return true;
+    } catch (error) {
+      toast({ tone: 'error', title: 'Couldn’t remove the key', body: keyProblem(error as Error) ?? undefined });
+      return false;
+    }
+  };
+
   const change = (next: Partial<AiDraft>) => {
     setEdits((previous) => ({ ...previous, ...next }));
     if (save.error) save.reset();
@@ -187,12 +215,26 @@ export function AiSection() {
 
   return (
     <div className="flex flex-col gap-4 lg:gap-5">
-      {!configured && (
+      {/* A saved key that can't be read has its own warning, on the card */}
+      {!configured && !key.data?.unreadable && (
         <Banner title="No Anthropic key on this server">
-          Personal picks, Ask momoshtrem and the mapping classifier need <code className="t-mono text-fg-1">ANTHROPIC_API_KEY</code> in the
-          server’s .env. Add it and restart momoshtrem. These settings still save, and apply once the key is there.
+          Personal picks, Ask momoshtrem and the mapping classifier are off until there is one. The other settings still save, and apply once
+          the key is there.
         </Banner>
       )}
+
+      <KeyCard
+        status={key.data}
+        onRetry={() => void key.refetch()}
+        saving={saveKey.isPending}
+        error={keyProblem(saveKey.error)}
+        onSave={storeKey}
+        onEdit={() => {
+          if (saveKey.error) saveKey.reset();
+        }}
+        removing={removeKey.isPending}
+        onRemove={forgetKey}
+      />
 
       <PicksCard
         draft={current}

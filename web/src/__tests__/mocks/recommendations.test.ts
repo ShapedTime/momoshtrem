@@ -365,6 +365,30 @@ describe('scenarios', () => {
     expect((await systemApi.status()).ai.configured).toBe(false);
   });
 
+  it('a key saved in Settings turns picks and Ask on, and removing it off again (#287)', async () => {
+    setMockScenario('ai-off');
+    expect(await settingsApi.aiKey()).toEqual({ source: 'none', updated_at: null, can_store: true, unreadable: false });
+    expect(await failure(settingsApi.putAiKey('not-a-key'))).toEqual({ status: 422, code: 'validation_error' });
+    expect(await settingsApi.putAiKey(' sk-ant-marker ')).toMatchObject({ source: 'saved', updated_at: expect.any(String) });
+    expect(JSON.stringify(await settingsApi.aiKey())).not.toContain('marker');
+    expect(await recApi.home()).toMatchObject({ configured: true });
+    expect((await systemApi.status()).ai.configured).toBe(true);
+    expect(await settingsApi.deleteAiKey()).toMatchObject({ source: 'none', updated_at: null });
+    expect(await recApi.home()).toMatchObject({ configured: false });
+  });
+
+  it('ai-key-*: the env’s key, one that can’t be read, none to save, and one that can’t be tested', async () => {
+    setMockScenario('ai-key-env');
+    await settingsApi.putAiKey('sk-ant-x');
+    expect(await settingsApi.deleteAiKey()).toMatchObject({ source: 'env' });
+    setMockScenario('ai-key-unreadable');
+    expect(await settingsApi.aiKey()).toMatchObject({ source: 'none', unreadable: true, can_store: true });
+    setMockScenario('ai-key-no-secret');
+    expect(await failure(settingsApi.putAiKey('sk-ant-x'))).toEqual({ status: 503, code: 'unavailable' });
+    setMockScenario('ai-key-unchecked');
+    expect(await failure(settingsApi.putAiKey('sk-ant-x'))).toEqual({ status: 502, code: 'anthropic_unavailable' });
+  });
+
   it('ask-budget: the $5 is spent: Ask and refresh answer 429 budget_exceeded with resets_at', async () => {
     setMockScenario('ask-budget');
     const usage = await settingsApi.aiUsage();

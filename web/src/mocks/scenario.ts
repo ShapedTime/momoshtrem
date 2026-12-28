@@ -4,9 +4,13 @@
  * (Playwright: page.addInitScript). Handlers check it per request.
  *
  * - `backend-down`: /status says the backend can't be reached.
- * - `ai-off`: no ANTHROPIC_API_KEY. Mapping jobs have no AI (`ai_available: false`; re-check answers 503);
+ * - `ai-off`: no Anthropic key, saved or in .env (saving one in Settings turns everything on). Mapping jobs have no AI (`ai_available: false`; re-check answers 503);
  *   /recommendations/home answers `configured: false` and `enabled: false` (no picks, no Ask entries), Refresh
  *   and Ask answer 503 `unavailable`, and the AI usage says `configured: false`. The AI settings still read and save.
+ * - `ai-key-env`: the key is ANTHROPIC_API_KEY's; none is saved in Settings.
+ * - `ai-key-unreadable`: a key is saved, but SECRET_KEY changed, so there's none to use.
+ * - `ai-key-no-secret`: no key, and no SECRET_KEY to save one with (`can_store: false`; saving answers 503).
+ * - `ai-key-unchecked`: saving a key answers 502 `anthropic_unavailable`: it couldn't be tested.
  * - `ai-error`: a re-check ends with `ai_error` set and every proposal unchanged.
  * - `job-failed`: every open mapping job fails when it's next read.
  * - `job-hold:<step>`: working mapping jobs walk up to `<step>` (`queued`,
@@ -123,6 +127,10 @@ export type HoldStep = (typeof HOLD_STEPS)[number];
 export type MockScenario =
   | 'backend-down'
   | 'ai-off'
+  | 'ai-key-env'
+  | 'ai-key-unreadable'
+  | 'ai-key-no-secret'
+  | 'ai-key-unchecked'
   | 'ai-error'
   | 'job-failed'
   | `job-hold:${HoldStep}`

@@ -8,7 +8,7 @@ import { expectNoA11yViolations, expectNoHorizontalOverflow } from './helpers/a1
  * settings (picks on, Opus 5.5 nightly, $15 budget) and the design's month
  * ($3.12 spent; last night's run took 41 s and cost $0.36), in the mock's
  * two-person household (Teymur $2.03 of picks and Ask, Sam $0.68). Scenarios in
- * src/mocks/scenario.ts (ai-off, ai-budget-invalid, recs-off, recs-refreshing, ask-budget, trakt-off, members-one).
+ * src/mocks/scenario.ts (ai-off, ai-key-*, ai-budget-invalid, recs-off, recs-refreshing, ask-budget, trakt-off, members-one).
  */
 
 /**
@@ -34,6 +34,7 @@ const scenario = (page: Page, name: string) => page.addInitScript((value) => win
 const saveBar = (page: Page) => page.getByRole('region', { name: 'Unsaved changes' });
 const segment = (page: Page, option: string) => page.getByRole('group', { name: 'Recommendation schedule' }).getByRole('button', { name: option, exact: true });
 const picks = (page: Page) => page.getByRole('region', { name: 'Personal picks' });
+const keyCard = (page: Page) => page.getByRole('region', { name: 'Claude API key' });
 const budgetInput = (page: Page) => page.getByRole('textbox', { name: 'Budget' });
 const scheduleHelp = (page: Page) => page.locator('#ai-schedule-help');
 const runNow = (page: Page) => page.getByRole('button', { name: 'Run now' });
@@ -252,6 +253,80 @@ test.describe('Settings › AI & picks', () => {
     await expect((await sectionNav(page)).getByRole('link', { name: /AI & picks/ })).toContainText('No Anthropic key');
   });
 
+  test('the Claude API key (#287): save one, and picks and Ask are on at once; remove it, and they are off', async ({ page }) => {
+    await scenario(page, 'ai-off');
+    await openSection(page);
+    const card = keyCard(page);
+    await expect(card).toContainText('Not set up');
+    await expect(card.getByRole('link', { name: /Claude Console/ })).toHaveAttribute('href', 'https://platform.claude.com/keys/api-keys');
+    const field = card.getByLabel('Key', { exact: true });
+    await expect(field).toHaveAttribute('type', 'password');
+    await expectAccessibleAndContained(page);
+
+    await field.fill('not-a-key');
+    await field.press('Enter');
+    await expect(field).toHaveAccessibleDescription(/^Anthropic doesn’t accept that key\./);
+    await expect(field).toBeFocused();
+    await expectAccessibleAndContained(page);
+
+    await field.fill('sk-ant-e2e-marker');
+    const put = page.waitForRequest((request) => request.method() === 'PUT' && request.url().endsWith('/api/settings/ai/key'));
+    await card.getByRole('button', { name: 'Save key' }).click();
+    expect((await put).postDataJSON()).toEqual({ api_key: 'sk-ant-e2e-marker' });
+    await expect(page.getByText('Key saved')).toBeVisible();
+    await expect(card).toContainText('Saved here');
+    await expect(page.getByText('No Anthropic key on this server')).toHaveCount(0);
+    await expect(runNow(page)).toBeEnabled();
+    // Its own save: the section's bar never shows, and the key is gone from the page and its storage
+    await expect(saveBar(page)).toHaveCount(0);
+    expect(await page.content()).not.toContain('marker');
+    expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href, history.state]))).not.toContain('marker');
+    await expect((await sectionNav(page)).getByRole('link', { name: /AI & picks/ })).toContainText('Nightly');
+    await (await sectionNav(page)).getByRole('link', { name: /AI & picks/ }).click();
+
+    await card.getByRole('button', { name: 'Remove the saved key' }).click();
+    const confirm = page.getByRole('alertdialog', { name: 'Remove the saved Claude API key?' });
+    await expect(confirm).toContainText('Settings and past conversations stay.');
+    await confirm.getByRole('button', { name: 'Remove key' }).click();
+    await expect(page.getByText('Key removed')).toBeVisible();
+    await expect(card).toContainText('Not set up');
+    await expect(runNow(page)).toBeDisabled();
+  });
+
+  test('the key: from .env, unreadable, untested, and without SECRET_KEY', async ({ page }) => {
+    const open = async (name: string) => {
+      await page.evaluate((value) => window.localStorage.setItem('msw:scenario', value), name);
+      await page.reload();
+      await expect(keyCard(page)).toBeVisible();
+    };
+    await openSection(page);
+    await expect(keyCard(page)).toContainText('Saved here');
+
+    await open('ai-key-env');
+    await expect(keyCard(page)).toContainText('From the server’s .env');
+    await expect(keyCard(page).getByRole('button', { name: 'Remove the saved key' })).toHaveCount(0);
+    await keyCard(page).getByRole('button', { name: 'Use another key' }).click();
+    await expect(keyCard(page).getByLabel('New key')).toBeFocused();
+    await expectAccessibleAndContained(page);
+
+    await open('ai-key-unreadable');
+    await expect(keyCard(page)).toContainText('The saved key can’t be read');
+    await expect(keyCard(page).getByLabel('Key', { exact: true })).toBeEnabled();
+    await expectAccessibleAndContained(page);
+
+    await open('ai-key-unchecked');
+    await keyCard(page).getByRole('button', { name: 'Replace' }).click();
+    await keyCard(page).getByLabel('New key').fill('sk-ant-e2e');
+    await keyCard(page).getByRole('button', { name: 'Save key' }).click();
+    await expect(keyCard(page).getByLabel('New key')).toHaveAccessibleDescription(/^Couldn’t reach Anthropic to test the key, so it wasn’t saved\./);
+    await expect(keyCard(page)).toContainText('Saved here');
+
+    await open('ai-key-no-secret');
+    await expect(keyCard(page).getByLabel('Key', { exact: true })).toBeDisabled();
+    await expect(keyCard(page)).toContainText('Saving a key here needs SECRET_KEY');
+    await expectAccessibleAndContained(page);
+  });
+
   test('two people (#239): whose runs these are, and picks and Ask by person', async ({ page }) => {
     await openSection(page);
     await expect(picks(page)).toContainText('Runs and Run now are Teymur’s. The schedule, model and budget are shared.');
@@ -321,5 +396,17 @@ test.describe('screenshots', () => {
     await scenario(page, 'ai-off');
     await openSection(page);
     await shoot(page, testInfo, 'ai-off', { fullPage: true });
+  });
+
+  test('ai, replacing the key', async ({ page }, testInfo) => {
+    await openSection(page);
+    await keyCard(page).getByRole('button', { name: 'Replace' }).click();
+    await shoot(page, testInfo, 'ai-key-replace');
+  });
+
+  test('ai, a key that can’t be read', async ({ page }, testInfo) => {
+    await scenario(page, 'ai-key-unreadable');
+    await openSection(page);
+    await shoot(page, testInfo, 'ai-key-unreadable');
   });
 });
