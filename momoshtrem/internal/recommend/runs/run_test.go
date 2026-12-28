@@ -228,6 +228,30 @@ func TestExecute_NudgeThenFail(t *testing.T) {
 	}
 }
 
+// A run takes its client once, as it starts: removing the key halfway
+// doesn't touch it, the nudge turn included (#287). Without a key a run
+// fails before it starts.
+func TestExecute_KeyRemovedHalfway(t *testing.T) {
+	h := newHarness(t,
+		fake.Response{Blocks: []fake.Block{fake.Text("Done.")}},
+		fake.Response{Blocks: []fake.Block{fake.Text("Still done.")}},
+	)
+	ai, asked := h.runner.d.AI(), 0
+	h.runner.d.AI = func() AI {
+		if asked++; asked > 1 {
+			return nil
+		}
+		return ai
+	}
+	if out := h.execute(t); asked != 1 || len(h.srv.Requests()) != 2 || out.Usage.Calls != 2 {
+		t.Errorf("asked for a client %d times, %d requests, outcome %+v; want one client for both turns", asked, len(h.srv.Requests()), out)
+	}
+	out := h.execute(t)
+	if out.Status != recommend.StatusFailed || !strings.Contains(out.Error, "no Anthropic key") || len(h.srv.Requests()) != 2 {
+		t.Errorf("without a key = %+v", out)
+	}
+}
+
 // The nudge is enough when it brings the shelves.
 func TestExecute_NudgeThenSucceed(t *testing.T) {
 	var calls []fake.Block

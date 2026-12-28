@@ -155,9 +155,9 @@ New and moved environment variables:
 | `APP_USERNAME` | web | Login username. Optional, defaults to `admin` with a startup warning. |
 | `BACKEND_API_TOKEN` | web + momoshtrem | Shared-secret header between web and backend |
 | `JACKETT_URL`, `JACKETT_API_KEY` | **moved** from web to momoshtrem | Search runs in the backend (B4). The web's Jackett route and env were removed in #95. |
-| `ANTHROPIC_API_KEY` | momoshtrem | Classifier and recommendations. The features are disabled when unset. |
+| `ANTHROPIC_API_KEY` | momoshtrem | Classifier and recommendations. A key saved in Settings wins over it (#287, §6 "The Anthropic key"); with neither, the features are off. |
 | `TRAKT_CLIENT_ID`, `TRAKT_CLIENT_SECRET` | momoshtrem | Trakt API app, created at app.trakt.tv/settings/apps/api/new (redirect URI `urn:ietf:wg:oauth:2.0:oob`). The secret is optional: Trakt no longer issues one to new apps, and the device flow, refresh and revoke work without it. |
-| `SECRET_KEY` | momoshtrem | AES-GCM key for encrypting Trakt tokens at rest |
+| `SECRET_KEY` | momoshtrem | AES-GCM key for encrypting Trakt tokens and the Anthropic key saved in Settings at rest |
 | `CORS_ALLOWED_ORIGINS` | momoshtrem | Optional comma-separated browser origins. Empty (the default) sends no CORS headers, since web calls the backend server-to-server. |
 | `WEBDAV_PUBLIC_URL` | momoshtrem | The WebDAV address Infuse uses (e.g. `https://momoshtrem.duckdns.org:36911/`), reported by `/status`. Defaults to `http://localhost:<webdav_port>/`. |
 | `RECS_DEBUG` | momoshtrem | `true` serves the dev-only `GET /recommendations/debug/profile` (R1's profile and pool, built now, stored nowhere). Off by default; YAML `ai.recs_debug`. |
@@ -337,6 +337,10 @@ One migration per slice, each landing with the code that writes its columns, so 
   - `ask_messages` doesn't change.
 - Unchanged: the library tables, `downloads`, `local_watches`, `ai_cache`, the other `app_settings` keys, and `ai_usage` (a member's spend joins through `ref_id`, its run or turn).
 - Rollback: `011` is a new table, so an older binary ignores it. An older binary can't run on `012`–`014`: roll back from the pg_dump (ops PLAN §6).
+
+**`015_app_secrets.sql` (#287)**
+- `app_secrets(name text pk, value_enc bytea, updated_at)`: secrets saved in the app, AES-GCM with `SECRET_KEY` and bound to their name. One row so far, `anthropic:api_key` (§6 "The Anthropic key"). It's apart from `app_settings` because the settings routes answer those documents.
+- Rollback: an older binary ignores the table and uses `.env`'s key.
 
 ## 6. API contract (backend, under `/api`)
 
@@ -924,7 +928,7 @@ Types: `web/src/lib/api/contract/trakt.ts`. Read-only: nothing is ever written t
 ### Recommendations (R1–R3)
 Types: `web/src/lib/api/contract/recommendations.ts` and `settings.ts`; Go wire structs in `internal/recommend/types.go`. Served by `internal/recommend` (R1 #153, R2 #157, R3 #158) on the AI core (#154: the Claude client, our tool loop, pricing, the budget and `/settings/ai`). Routes: `internal/api/{recommendations,ask,ai_settings}_routes.go`, behind four interfaces (`Options.Recommendations`, `RecFeedback`, `Ask`, `AISettings`), each answering 503 until its service is wired (`cmd/momoshtrem/wire_{ai,recs,ask}.go`). The handlers answer every list as `[]`, never `null`. The web mocks are a state machine (`web/src/mocks/fixtures/recommendations.ts`; scenarios `recs-*`, `ask-*`, `ai-off`). Picks, runs, feedback and Ask's threads are the viewer's, and another member's run or thread is `404`; the AI settings and the budget are the household's (§6 "Household members (#239)").
 
-- **What needs what.** Every AI call needs `ANTHROPIC_API_KEY` (*configured*). Picks (shelves, hero picks, runs and the title page's reason) also need `rec_enabled`, the master switch (on by default): off, `/home` is empty and no run is queued. Ask depends on the key only. Feedback, threads and the AI settings read and write in any state.
+- **What needs what.** Every AI call needs an Anthropic key (*configured*): the one saved in Settings, else `ANTHROPIC_API_KEY` ("The Anthropic key" below). It can come and go while the service runs, so `configured` is live everywhere: `/home`, `/settings/ai/usage`, `/status` and a mapping job's `ai_available`. Picks (shelves, hero picks, runs and the title page's reason) also need `rec_enabled`, the master switch (on by default): off, `/home` is empty and no run is queued. Ask depends on the key only. Feedback, threads and the AI settings read and write in any state.
 - **The budget.** `monthly_budget_usd` ($15 on a fresh install; `null`: no cap) is shared by every AI feature. Once this month's spend (`ai_usage`) reaches it, runs are skipped, Ask and refresh answer `429 budget_exceeded`, and the classifier runs on rules. It's checked before each run, turn and classifier AI run, so one in flight can overshoot it by its own cost.
 - **Time.** "Today", "this month", the schedule and the hero's day are server-local: the service's `TZ` (§4; UTC by default). `/status`'s `ai.mtd_cost_usd` follows the same month. Every time boundary (the budget month, the hero's day, Ask's daily limit, the schedule's slots) is computed in Go with `time.Local` and passed to SQL as a parameter, never `date_trunc(…, NOW())`: Postgres's session zone isn't `TZ`.
 
@@ -956,7 +960,7 @@ RunSummary { id, kind: scheduled|manual|first_sync, status: queued|running|succe
 RunProgress = RunSummary + { steps: [RunStep], shelves_done, shelves_target }   // shelves_target 0 until it starts
 RunStep { step: history|web|tmdb|write, state: active|done, detail | null }
 RunDetail = RunProgress + { usage: {api_calls, input_tokens, output_tokens, cache_read_tokens, web_searches, cost_usd} }   // its ai_usage rows, summed
-RecommendationsHome { configured,       // ANTHROPIC_API_KEY is set: false hides the Ask entries too
+RecommendationsHome { configured,       // there's an Anthropic key: false hides the Ask entries too
                       enabled,          // configured and rec_enabled: false with configured true is "picks off" (Ask still works)
                       run: RunSummary | null, active_run: RunProgress | null, hero_picks: [HeroPick], shelves: [Shelf] }
 ```
@@ -1028,10 +1032,22 @@ RecommendationsHome { configured,       // ANTHROPIC_API_KEY is set: false hides
     auto_apply_high_confidence     // true
   }
   ```
+- **The Anthropic key** (#287; `aicore.Keys`, `internal/api/ai_key_routes.go`) is write-only: it goes in and never comes out, not even its last characters. **`GET /settings/ai/key`** → `AiKeyStatus`, **`PUT /settings/ai/key`** `{api_key}` and **`DELETE /settings/ai/key`** → `200 AiKeyStatus`; all with `Cache-Control: no-store`. The key is the household's, and anyone signed in can change it.
+  ```
+  AiKeyStatus {
+    source,              // saved (in Settings) | env (ANTHROPIC_API_KEY) | none: the key in use. A saved key wins
+    updated_at | null,   // when the saved key was saved
+    can_store,           // SECRET_KEY is valid; without it PUT answers 503
+    unreadable           // a key is saved, but SECRET_KEY changed or is gone: env's is used, if any. Save it again, or remove it
+  }
+  ```
+  - `PUT` first tests the key with `GET /v1/models`, which is free and sends no prompt, then seals and stores it. Every error saves nothing and quotes nothing: `400` (not a JSON object), `422 validation_error` on `api_key` (not a key, or Anthropic refuses it; a key for a whole organization needs a workspace header we don't send, so it's refused with that reason), `502 anthropic_unavailable` (Anthropic didn't answer, or is rate limiting), `503 unavailable` (no valid `SECRET_KEY`).
+  - A change applies at once, without a restart. A run, turn or mapping in flight ends on the key it started with. A new key starts no run by itself: the picks wait for the next slot or Run now, and a slot missed without a key isn't caught up.
+  - `DELETE` goes back to the env's key, if there is one, and also clears an unreadable key.
 - **`GET /settings/ai/usage`** → `AiUsage`:
   ```
   AiUsage {
-    configured,                                   // ANTHROPIC_API_KEY is set
+    configured,                                   // there's an Anthropic key, saved or from the env
     month, resets_at,                             // "2026-10", and the 1st of next month 00:00, server-local
     total_usd, budget_usd | null, budget_reached, // this month, every feature; budget_reached: total ≥ budget
     by_feature: [{feature: recs|ask|classifier, cost_usd, requests}],   // always all three, in this order; requests: API calls
@@ -1723,7 +1739,7 @@ Member {
   - Every AI mapping must point at an existing episode row.
   - The AI never overrides a `high` rules result; when it disagrees with one, the proposal goes to review with the AI's pick in its reason (`identify.FlagDisagreements`).
   - AI-only mappings go to `needs_review` unless they're `high` confidence and the setting allows auto-apply.
-- **Caching and cost.** Cache complete results in `ai_cache` by `(info_hash, show_id, metadata_updated_at, hint, scope)`, plus the model and prompt version; a cached answer is served even with the budget spent. Record usage in `ai_usage`. Skip AI calls once `monthly_budget_usd` is spent. If `ANTHROPIC_API_KEY` is missing, degrade quietly to rules-only. Answers are mapped to files by their number in the request (`n`), the file name checking it.
+- **Caching and cost.** Cache complete results in `ai_cache` by `(info_hash, show_id, metadata_updated_at, hint, scope)`, plus the model and prompt version; a cached answer is served even with the budget spent. Record usage in `ai_usage`. Skip AI calls once `monthly_budget_usd` is spent. Without an Anthropic key, degrade quietly to rules-only. Answers are mapped to files by their number in the request (`n`), the file name checking it.
 - **`cmd/classifier-eval`.** Runs at least 20 golden torrent file lists:
   - One Piece batch, Frieren (including the scene "S02" split), Doctor Who with specials, Bluey.
   - Law & Order: SVU, Trailer Park Boys.

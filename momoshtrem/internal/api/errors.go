@@ -43,6 +43,9 @@ const (
 	CodeNoHistory    = "no_history"
 	CodeAskBusy      = "ask_busy"
 	CodeThreadFull   = "thread_full"
+	// CodeAnthropicUnavailable is a 502: Anthropic didn't answer, so a key
+	// couldn't be tested (#287).
+	CodeAnthropicUnavailable = "anthropic_unavailable"
 )
 
 // StatusClientClosedRequest (nginx's 499) answers a request the client

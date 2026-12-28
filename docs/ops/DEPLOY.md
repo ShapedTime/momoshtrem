@@ -32,8 +32,8 @@ ops/deploy/deploy.sh momoshtrem-v2 <commit>      # deploy a given main commit, s
 
 `.env` is managed by hand, so add any new variable to it before you say yes: `ssh momoshtrem-v2`, then edit `/opt/momoshtrem/.env` there. Never print it or paste it anywhere.
 
-**The AI features** (v2 #9) need two of them:
-- `ANTHROPIC_API_KEY` turns on the personal picks, Ask momoshtrem and the episode-mapping AI. Without it they stay off.
+**The AI features** (v2 #9) need an Anthropic key and the time zone:
+- The key turns on the personal picks, Ask momoshtrem and the episode-mapping AI. Save it in Settings › AI & picks (it needs `SECRET_KEY`, and applies at once), or set `ANTHROPIC_API_KEY`. A saved key wins; without either they stay off.
 - `TZ` sets momoshtrem's zone, an IANA name such as `TZ=Europe/Berlin`. compose passes `UTC` when it's unset.
   - With `TZ` set, the nightly picks run at 03:00 local time, not 03:00 UTC.
   - Ask's daily limit and the AI budget's month follow it too.
@@ -138,7 +138,8 @@ In `/opt/momoshtrem`:
    - the data paths from HOST.md §4, and `MOMOSHTREM_TAG`;
    - `JACKETT_API_KEY` must match the key in the restored `Jackett/ServerConfig.json`;
    - keep `WEBDAV_USER` and `WEBDAV_PASSWORD_HASH`, or Infuse needs new credentials;
-   - `ANTHROPIC_API_KEY` for the AI features, and `TZ` so the 03:00 picks run is local time (§1).
+   - `SECRET_KEY` must be the one the restored database was written with, or Trakt and the saved Anthropic key have to be set up again;
+   - `ANTHROPIC_API_KEY` for the AI features, unless the key is saved in Settings, and `TZ` so the 03:00 picks run is local time (§1).
 2. **`compose.yml` and `Caddyfile`** from the target commit. Postgres has to start alone first, so this deploy is by hand. On the Mac:
    ```bash
    SHA=<full sha>

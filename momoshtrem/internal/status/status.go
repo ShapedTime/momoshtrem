@@ -66,8 +66,10 @@ type Options struct {
 	// TraktConnected reports whether the context's member (the viewer) has
 	// Trakt connected (B5, #244), live rather than cached; false without a
 	// member. Optional.
-	TraktConnected          func(ctx context.Context) bool
-	AIConfigured            bool
+	TraktConnected func(ctx context.Context) bool
+	// AIConfigured reports whether there's an Anthropic key, live rather
+	// than cached: it can be set in Settings (#287). Optional.
+	AIConfigured            func() bool
 	OpenSubtitlesConfigured bool
 	// AICost is what the AI features have cost this server-local month
 	// (ai_usage; the budget's month, TZ). Optional: without it, or when it
@@ -236,6 +238,9 @@ func (s *Service) withLiveFields(ctx context.Context, r Report) Report {
 	if s.opts.TraktConnected != nil {
 		r.Trakt.Connected = s.opts.TraktConnected(ctx)
 	}
+	if s.opts.AIConfigured != nil {
+		r.AI.Configured = s.opts.AIConfigured()
+	}
 	if s.opts.ActiveReaders != nil {
 		n := s.opts.ActiveReaders()
 		r.WebDAV.ActiveReaders = &n
@@ -250,7 +255,6 @@ func (s *Service) check(ctx context.Context) Report {
 		CheckedAt:     s.now().UTC().Format(time.RFC3339),
 		WebDAV:        s.webDAVStatus(),
 		Trakt:         TraktStatus{Configured: s.opts.TraktConfigured},
-		AI:            AIStatus{Configured: s.opts.AIConfigured},
 		OpenSubtitles: OpenSubtitlesStatus{Configured: s.opts.OpenSubtitlesConfigured},
 	}
 

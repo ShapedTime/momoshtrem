@@ -214,6 +214,7 @@ type Server struct {
 	requests   []Request
 	served     int
 	unexpected []string
+	models     http.HandlerFunc
 }
 
 // New starts a fake API answering the script in order. It's closed when
@@ -238,6 +239,15 @@ func (s *Server) Push(rs ...Response) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.script = append(s.script, rs...)
+}
+
+// HandleModels answers GET /v1/models with h: how a key is tested
+// (aicore.Keys.Save). Those requests are recorded too, but don't take from
+// the script. Without it they fail the test, like any unexpected request.
+func (s *Server) HandleModels(h http.HandlerFunc) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.models = h
 }
 
 // URL is the server's base URL.
@@ -267,6 +277,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.requests = append(s.requests, Request{Method: r.Method, Path: r.URL.Path, Header: r.Header.Clone(), Body: body})
 	n := len(s.requests)
+	if models := s.models; models != nil && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/v1/models") {
+		s.mu.Unlock()
+		models(w, r)
+		return
+	}
 	if r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "/v1/messages") {
 		s.unexpected = append(s.unexpected, fmt.Sprintf("request %d: unexpected %s %s", n, r.Method, r.URL.Path))
 		s.mu.Unlock()

@@ -9,7 +9,7 @@ import (
 // Errors the recommendations, Ask and AI settings services return; the API
 // maps each to its status and code (internal/api/recommendations_routes.go).
 var (
-	// ErrUnavailable: no ANTHROPIC_API_KEY (503 unavailable).
+	// ErrUnavailable: no Anthropic key (503 unavailable).
 	ErrUnavailable = errors.New("AI isn't configured")
 	// ErrDisabled: refresh while rec_enabled is off (409 recs_disabled).
 	ErrDisabled = errors.New("recommendations are off")

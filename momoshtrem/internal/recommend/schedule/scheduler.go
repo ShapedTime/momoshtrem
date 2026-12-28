@@ -118,9 +118,10 @@ type Deps struct {
 	// History is a member's history check (refresh's no_history).
 	History func(memberID int64) History
 	Members Members
-	// Configured says whether ANTHROPIC_API_KEY is set: without it nothing
-	// is queued and refresh answers recommend.ErrUnavailable.
-	Configured bool
+	// Configured says whether there's an Anthropic key now (aicore.Keys):
+	// without one nothing is queued and refresh answers
+	// recommend.ErrUnavailable. It can change at any time (Reschedule).
+	Configured func() bool
 	Clock      Clock // nil: real time
 }
 
@@ -129,7 +130,7 @@ type Scheduler struct {
 	d   Deps
 	log *slog.Logger
 
-	wake chan struct{} // the settings changed: plan again
+	wake chan struct{} // the settings or the key changed: plan again
 	work chan struct{} // a run was queued
 
 	mu       sync.Mutex
@@ -159,22 +160,22 @@ func New(d Deps) *Scheduler {
 	}
 }
 
-// Start marks the runs a crash left running failed, then, with a key, runs
-// the schedule and the worker, which goes on with the runs left queued
-// (another member's, behind the one that was running). Without a key none
-// can run, so the queued ones are failed too.
+// Start marks the runs a crash left running failed, then runs the schedule
+// and the worker, which goes on with the runs left queued (another
+// member's, behind the one that was running). Without a key none can run,
+// so the queued ones are failed too, and the schedule idles until there is
+// one: a key set later never starts a run by itself, whatever slot went by
+// without it.
 func (s *Scheduler) Start(ctx context.Context) error {
+	configured := s.d.Configured()
 	sweep := s.d.Store.FailRunningRecRuns
-	if !s.d.Configured {
+	if !configured {
 		sweep = s.d.Store.FailActiveRecRuns
 	}
 	if n, err := sweep(ctx, restartedMessage); err != nil {
 		return err
 	} else if n > 0 {
 		s.log.Warn("Marked picks runs left active by a restart failed", "runs", n)
-	}
-	if !s.d.Configured {
-		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -184,7 +185,7 @@ func (s *Scheduler) Start(ctx context.Context) error {
 	s.started = true
 	runCtx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.done = cancel, make(chan struct{})
-	if s.missedSlot(ctx) {
+	if configured && s.missedSlot(ctx) {
 		s.catchUp = s.d.Clock.Now().Add(CatchUpDelay)
 		s.log.Info("A scheduled picks run was missed; catching up shortly", "at", s.catchUp)
 	}
@@ -214,7 +215,7 @@ func (s *Scheduler) Close() {
 	}
 }
 
-// Reschedule plans the schedule again: the settings changed.
+// Reschedule plans the schedule again: the settings or the key changed.
 func (s *Scheduler) Reschedule() {
 	select {
 	case s.wake <- struct{}{}:
@@ -255,7 +256,7 @@ func (s *Scheduler) kick() {
 // *LimitError once the budget is spent, ErrNoHistory without their Trakt
 // or enough loved titles.
 func (s *Scheduler) Refresh(ctx context.Context) (int64, error) {
-	if !s.d.Configured {
+	if !s.d.Configured() {
 		return 0, recommend.ErrUnavailable
 	}
 	memberID, err := member.Require(ctx)
@@ -308,7 +309,7 @@ func (s *Scheduler) Refresh(ctx context.Context) (int64, error) {
 // off, or once a run of theirs has succeeded, it does nothing; their run
 // already active is joined.
 func (s *Scheduler) FirstSync(ctx context.Context, memberID int64) {
-	if !s.d.Configured {
+	if !s.d.Configured() {
 		return
 	}
 	settings, err := s.d.Settings.AISettings(ctx)
@@ -344,7 +345,7 @@ func (s *Scheduler) FirstSync(ctx context.Context, memberID int64) {
 // off, without a key, or while the member's Trakt isn't connected (no
 // slot queues a run of theirs).
 func (s *Scheduler) NextRunAt(ctx context.Context) (*time.Time, error) {
-	if !s.d.Configured {
+	if !s.d.Configured() {
 		return nil, nil
 	}
 	memberID, err := member.Require(ctx)
@@ -443,12 +444,12 @@ func (s *Scheduler) loop(ctx context.Context) {
 			}
 		}
 		next, scheduled := NextSlot(settings.RecSchedule, now)
-		scheduled = scheduled && settings.RecEnabled
+		scheduled = scheduled && settings.RecEnabled && s.d.Configured()
 		s.mu.Lock()
 		if err == nil && !scheduled && !s.catchUp.IsZero() {
-			// Manual now, or off: the missed slot isn't run.
+			// Manual now, off, or without a key: the missed slot isn't run.
 			s.catchUp = time.Time{}
-			s.log.Info("Missed picks run dropped: the schedule is manual or picks are off")
+			s.log.Info("Missed picks run dropped: the schedule is manual, picks are off or there's no Anthropic key")
 		}
 		catchUp := s.catchUp
 		s.mu.Unlock()
@@ -488,9 +489,12 @@ func (s *Scheduler) loop(ctx context.Context) {
 
 // queueScheduled queues the slot's scheduled runs: one for every member
 // with Trakt connected, in the slot's rotated order (the worker runs them
-// oldest first), unless picks are off or the schedule is manual. A
-// member's run already active is joined.
+// oldest first), unless picks are off, the schedule is manual or there's
+// no key. A member's run already active is joined.
 func (s *Scheduler) queueScheduled(ctx context.Context, slot time.Time) {
+	if !s.d.Configured() {
+		return
+	}
 	settings, err := s.d.Settings.AISettings(ctx)
 	if err != nil {
 		s.log.Warn("Scheduled picks runs not queued: couldn't read the AI settings", "error", err)

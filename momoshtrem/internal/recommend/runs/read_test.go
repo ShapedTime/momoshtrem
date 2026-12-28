@@ -180,7 +180,7 @@ func TestHome(t *testing.T) {
 				asked = append(asked, memberID)
 				return titles
 			},
-			Configured: configured, Now: func() time.Time { return now }})
+			Configured: func() bool { return configured }, Now: func() time.Time { return now }})
 	}
 	ctx := context.Background()
 
@@ -249,7 +249,7 @@ func TestReader_Ownership(t *testing.T) {
 	store := &fakeReadStore{succeeded: &library.RecRun{ID: 5, MemberID: 1, Kind: "scheduled", Status: "succeeded",
 		Model: "claude-opus-5-5", FinishedAt: &finished}}
 	store.finished = store.succeeded
-	r := NewReader(ReaderDeps{Store: store, Settings: fakeSettings{library.DefaultAISettings()}, Configured: true,
+	r := NewReader(ReaderDeps{Store: store, Settings: fakeSettings{library.DefaultAISettings()}, Configured: func() bool { return true },
 		Now: func() time.Time { return now }})
 	ctx := context.Background()
 

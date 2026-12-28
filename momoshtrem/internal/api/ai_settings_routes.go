@@ -18,7 +18,7 @@ import (
 
 // AISettings serves the AI settings and their usage (PLAN §6
 // "Recommendations (R1–R3)"; the AI core, #154): app_settings key "ai",
-// shared with the classifier. Both work without ANTHROPIC_API_KEY.
+// shared with the classifier. Both work without an Anthropic key.
 type AISettings interface {
 	// AISettings reads the document over library.DefaultAISettings.
 	AISettings(ctx context.Context) (recommend.Settings, error)

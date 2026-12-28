@@ -228,7 +228,7 @@ func newHarness(t *testing.T, script ...fake.Response) *harness {
 	}
 	settings := library.DefaultAISettings()
 	h.runner = NewRunner(Deps{
-		AI:       aicore.New(aicore.Config{APIKey: "test-key", Options: h.srv.Options()}),
+		AI:       func() AI { return aicore.New(aicore.Config{APIKey: "test-key", Options: h.srv.Options()}) },
 		Budget:   fakeBudget{},
 		Settings: fakeSettings{settings},
 		Members:  h.member,

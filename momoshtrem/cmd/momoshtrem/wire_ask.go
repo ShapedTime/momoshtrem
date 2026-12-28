@@ -40,9 +40,13 @@ func wireAsk(d aiDeps, core *aiCore, recs *recsWiring, opts *api.Options) *askWi
 		Library:   d.catalog,
 		TMDB:      d.tmdb,
 		ForMember: askMember(recs),
-	}
-	if core.client != nil {
-		deps.Runner = core.client
+		Runner: func() ask.Runner {
+			// A nil *aicore.Client in the interface would look set.
+			if client := core.client(); client != nil {
+				return client
+			}
+			return nil
+		},
 	}
 	svc := ask.New(deps)
 

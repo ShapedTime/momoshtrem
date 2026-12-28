@@ -41,8 +41,8 @@ type ReaderDeps struct {
 	// TasteRepository's TitleStates, one query).
 	Titles  func(memberID int64) Titles
 	Library LibraryStates
-	// Configured says whether ANTHROPIC_API_KEY is set.
-	Configured bool
+	// Configured says whether there's an Anthropic key now (aicore.Keys).
+	Configured func() bool
 	Now        func() time.Time // nil: time.Now; its location is server-local
 }
 
@@ -66,7 +66,7 @@ const EstimateRuns = 5
 
 // enabled reports whether picks are on: configured and rec_enabled.
 func (r *Reader) enabled(ctx context.Context) (bool, error) {
-	if !r.d.Configured {
+	if !r.d.Configured() {
 		return false, nil
 	}
 	settings, err := r.d.Settings.AISettings(ctx)
@@ -83,7 +83,7 @@ func (r *Reader) enabled(ctx context.Context) (bool, error) {
 // picks, then one each for feedback with the watchlist, and library
 // state.
 func (r *Reader) Home(ctx context.Context, memberID int64) (*recommend.Home, error) {
-	home := &recommend.Home{Configured: r.d.Configured, HeroPicks: []recommend.HeroPick{}, Shelves: []recommend.Shelf{}}
+	home := &recommend.Home{Configured: r.d.Configured(), HeroPicks: []recommend.HeroPick{}, Shelves: []recommend.Shelf{}}
 	on, err := r.enabled(ctx)
 	if err != nil || !on {
 		return home, err

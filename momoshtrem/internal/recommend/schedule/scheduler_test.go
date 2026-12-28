@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -403,6 +404,8 @@ type env struct {
 	members  *fakeMembers
 	history  *histories
 	s        *Scheduler
+	// configured is whether there's an Anthropic key.
+	configured atomic.Bool
 }
 
 // friday0200 is Friday 16 October 2026, 02:00, server-local.
@@ -417,6 +420,7 @@ func newEnv(t *testing.T, start time.Time, configured bool, prior ...library.Rec
 	t.Helper()
 	e := &env{clock: &fakeClock{now: start}, settings: &settingsBox{s: library.DefaultAISettings()},
 		members: &fakeMembers{}, history: &histories{set: map[int64]profile.Readiness{}}}
+	e.configured.Store(configured)
 	e.members.set([]int64{1}, 1)
 	for i := range prior {
 		if prior[i].MemberID == 0 {
@@ -429,8 +433,8 @@ func newEnv(t *testing.T, start time.Time, configured bool, prior ...library.Rec
 		Store: e.store, Runner: e.exec, Settings: e.settings, Budget: budget{},
 		History:    e.history.of,
 		Members:    e.members,
-		Reader:     runs.NewReader(runs.ReaderDeps{Store: e.store, Settings: e.settings, Configured: configured, Now: e.clock.Now}),
-		Configured: configured, Clock: e.clock,
+		Reader:     runs.NewReader(runs.ReaderDeps{Store: e.store, Settings: e.settings, Configured: e.configured.Load, Now: e.clock.Now}),
+		Configured: e.configured.Load, Clock: e.clock,
 	})
 	t.Cleanup(e.s.Close)
 	return e
@@ -940,9 +944,13 @@ func TestStart_FailsActiveRuns(t *testing.T) {
 			if run := e.store.get(2); run.Status != recommend.StatusFailed || *run.Error != restartedMessage {
 				t.Errorf("without a key: the run left queued = %+v", run)
 			}
+			// The schedule idles (a key can be set later); it runs nothing,
+			// tonight's slot included.
+			e.waitWaiting(t, 1)
+			e.clock.Advance(2 * time.Hour)
 			time.Sleep(10 * time.Millisecond)
-			if e.clock.afterCalls() != 0 || e.exec.count() != 0 {
-				t.Error("the schedule runs without a key")
+			if e.exec.count() != 0 || len(e.store.all()) != 2 {
+				t.Errorf("without a key: %d runs executed, %d stored", e.exec.count(), len(e.store.all()))
 			}
 			continue
 		}
@@ -1000,5 +1008,42 @@ func TestReads_NeedAMember(t *testing.T) {
 	}
 	if _, err := e.s.Run(as(2), id); !errors.Is(err, recommend.ErrNotFound) {
 		t.Errorf("member 2 reading member 1's run = %v, want recommend.ErrNotFound", err)
+	}
+}
+
+// The key can come and go while the scheduler runs (#287). Set late, it
+// starts nothing by itself, not even the slot missed without it; the next
+// slot runs. Removed before a slot, nothing is queued there.
+func TestSchedule_KeyComesAndGoes(t *testing.T) {
+	friday1000 := friday0200.Add(8 * time.Hour)
+	before := library.RecRun{ID: 1, Kind: "scheduled", Status: "succeeded", CreatedAt: friday0200.Add(-23 * time.Hour)}
+	e := newEnv(t, friday1000, false, before)
+	e.start(t)
+	e.waitWaiting(t, 1)
+
+	e.configured.Store(true)
+	e.s.Reschedule()
+	e.waitWaiting(t, 2)
+	saturday0300 := time.Date(2026, 10, 17, 3, 0, 0, 0, time.UTC)
+	if next, err := e.s.NextRunAt(as(1)); err != nil || next == nil || !next.Equal(saturday0300) {
+		t.Errorf("next run with a new key = %v, %v; want the next slot, no catch-up", next, err)
+	}
+	e.clock.Advance(16 * time.Hour) // 02:00
+	if n := len(e.store.all()); n != 1 {
+		t.Fatalf("a new key queued %d runs before the slot", n-1)
+	}
+	e.clock.Advance(time.Hour)
+	waitUntil(t, "the 03:00 run", func() bool { return e.exec.count() == 1 })
+
+	e.configured.Store(false)
+	e.s.Reschedule()
+	if _, err := e.s.Refresh(as(1)); !errors.Is(err, recommend.ErrUnavailable) {
+		t.Errorf("refresh without the key = %v", err)
+	}
+	waits := e.clock.afterCalls()
+	e.clock.Advance(24 * time.Hour)
+	e.waitWaiting(t, waits+1)
+	if e.exec.count() != 1 || len(e.store.all()) != 2 {
+		t.Errorf("a slot without a key queued a run: %d executed, %d stored", e.exec.count(), len(e.store.all()))
 	}
 }
