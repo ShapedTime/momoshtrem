@@ -84,6 +84,14 @@ func (u Usage) Add(o Usage) Usage {
 	return u
 }
 
+// LiveResolver is a Resolver that can come and go while the service runs:
+// ai.Live, whose Anthropic key is set in Settings. While it isn't
+// available it answers nothing, like NoopResolver.
+type LiveResolver interface {
+	Resolver
+	Available() bool
+}
+
 // NoopResolver answers nothing: the rules' proposals stand.
 type NoopResolver struct{}
 

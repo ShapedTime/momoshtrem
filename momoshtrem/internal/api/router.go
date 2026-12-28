@@ -107,6 +107,9 @@ type Options struct {
 	// AISettings serves GET/PUT /settings/ai and /settings/ai/usage (the
 	// AI core, #154; wire_ai.go). Nil makes those routes return 503.
 	AISettings AISettings
+	// AIKey serves GET/PUT/DELETE /settings/ai/key: the Anthropic key,
+	// write-only (#287; aicore.Keys). Nil makes those routes return 503.
+	AIKey AIKey
 	// Storage serves GET/PUT /settings/storage: the piece cache's limit
 	// and the download caps (#77; wire_storage.go). Nil makes those routes
 	// return 503.
@@ -249,6 +252,7 @@ func (s *Server) setupRoutes() {
 	s.registerRecommendationRoutes(api) // Picks: home, refresh, runs and feedback
 	s.registerAskRoutes(api)            // Ask over SSE, and its threads
 	s.registerAISettingsRoutes(api)     // GET/PUT /settings/ai and its usage
+	s.registerAIKeyRoutes(api)          // GET/PUT/DELETE /settings/ai/key
 
 	s.registerMemberRoutes(api) // Household members (#241)
 }

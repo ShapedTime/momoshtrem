@@ -94,7 +94,7 @@ func TestReport_AllConfigured(t *testing.T) {
 		TMDB:                    countingProber(errors.New("TMDB rejected the API key (HTTP 401)"), &tmdbCalls),
 		HDRezka:                 func(context.Context) error { return errors.New("HDRezka asks for a browser check") },
 		TraktConfigured:         true,
-		AIConfigured:            true,
+		AIConfigured:            func() bool { return true },
 		OpenSubtitlesConfigured: true,
 		Now:                     clock.Now,
 	})
@@ -143,14 +143,14 @@ func TestReport_AllConfigured(t *testing.T) {
 // ai.mtd_cost_usd is this month's AI cost, rounded to a hundredth of a
 // cent; null when it can't be read.
 func TestReport_AICost(t *testing.T) {
-	r := NewService(Options{DB: &fakeDB{}, AIConfigured: true, AICost: func(context.Context) (float64, error) {
+	r := NewService(Options{DB: &fakeDB{}, AIConfigured: func() bool { return true }, AICost: func(context.Context) (float64, error) {
 		return 0.0123456, nil
 	}}).Report(context.Background(), false)
 	if r.AI.MTDCostUSD == nil || *r.AI.MTDCostUSD != 0.0123 {
 		t.Errorf("ai = %+v", r.AI)
 	}
 
-	r = NewService(Options{DB: &fakeDB{}, AIConfigured: true, AICost: func(context.Context) (float64, error) {
+	r = NewService(Options{DB: &fakeDB{}, AIConfigured: func() bool { return true }, AICost: func(context.Context) (float64, error) {
 		return 0, errors.New("db down")
 	}}).Report(context.Background(), false)
 	if r.AI.MTDCostUSD != nil {
@@ -523,5 +523,19 @@ func TestReport_CallerCancellationDoesNotAbortSharedCheck(t *testing.T) {
 
 	if sawCancel.Load() || !r.TMDB.Reachable {
 		t.Errorf("caller cancellation leaked into the shared check: %+v", r.TMDB)
+	}
+}
+
+// ai.configured is live, not the cached report's: a key set in Settings
+// shows at once (#287).
+func TestReport_AIConfiguredIsLive(t *testing.T) {
+	var configured atomic.Bool
+	svc := NewService(Options{DB: &fakeDB{}, AIConfigured: configured.Load, Now: newFakeClock().Now})
+	if r := svc.Report(context.Background(), false); r.AI.Configured {
+		t.Errorf("without a key = %+v", r.AI)
+	}
+	configured.Store(true)
+	if r := svc.Report(context.Background(), false); !r.AI.Configured {
+		t.Errorf("with a key, from the cached report = %+v", r.AI)
 	}
 }

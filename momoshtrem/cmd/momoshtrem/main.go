@@ -193,6 +193,13 @@ func main() {
 	syncMetaRepo := library.NewSyncMetadataRepository(db)
 	settingsRepo := library.NewSettingsRepository(db)
 	aiStore := library.NewAIStore(db)
+	// The Anthropic key every AI feature uses: the one saved in Settings,
+	// else ANTHROPIC_API_KEY. It can change while the service runs (#287).
+	anthropicKeys, err := newKeys(context.Background(), cfg, db)
+	if err != nil {
+		slog.Error("Failed to read the saved Anthropic key", "error", err)
+		os.Exit(1)
+	}
 	metadataRepo := library.NewMetadataRepository(db)
 
 	// Initialize TMDB: the client, and the Postgres-backed cache every
@@ -416,7 +423,7 @@ func main() {
 			Username:    cfg.Server.WebDAVAuth.Username,
 		},
 		ActiveReaders:           sessionRegistry.Count,
-		AIConfigured:            cfg.AI.AnthropicAPIKey != "",
+		AIConfigured:            anthropicKeys.Configured,
 		AICost:                  aiMonthToDate(aiStore, settingsRepo),
 		OpenSubtitlesConfigured: cfg.OpenSubtitles.APIKey != "",
 	}
@@ -526,18 +533,17 @@ func main() {
 	apiOpts.Catalog = catalogService
 
 	// The AI resolver (Claude Haiku) looks at the files the rules aren't
-	// sure about; without ANTHROPIC_API_KEY the jobs run on rules only.
+	// sure about; while there's no Anthropic key the jobs run on rules only.
 	// Its answers are cached in ai_cache and its cost recorded in ai_usage,
 	// against the monthly budget.
 	var resolver identify.Resolver = identify.NoopResolver{}
 	classifierAI := service.NewClassifierAIStore(aiStore, settingsRepo)
-	if r, err := ai.New(ai.Config{
-		APIKey: cfg.AI.AnthropicAPIKey, Cache: classifierAI, Usage: classifierAI, Budget: classifierAI,
+	if live, err := ai.NewLive(func() string { return anthropicKeys.Current().Reveal() }, ai.Config{
+		Cache: classifierAI, Usage: classifierAI, Budget: classifierAI,
 	}); err != nil {
 		slog.Error("AI resolver unavailable; episode mapping runs on rules only", "error", err)
-	} else if r != nil {
-		resolver = r
-		slog.Info("AI resolver enabled", "default_model", r.Model())
+	} else {
+		resolver = live
 	}
 
 	// Assignment jobs: assigning a torrent queues a job; workers fetch its
@@ -635,6 +641,7 @@ func main() {
 	// Ask's daily limit, the budget month) are server-local: TZ.
 	aiFeatures := aiDeps{
 		cfg:      cfg,
+		keys:     anthropicKeys,
 		db:       db,
 		settings: settingsRepo,
 		aiStore:  aiStore,

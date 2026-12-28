@@ -29,10 +29,10 @@ func TestRecommendations_Integration(t *testing.T) {
 		Store: repo, Settings: settings,
 		Titles:     func(memberID int64) runs.Titles { return library.NewTasteRepository(db).ForMember(memberID) },
 		Library:    catalog.New(catalog.Deps{Store: library.NewCatalogRepository(db)}),
-		Configured: true,
+		Configured: func() bool { return true },
 	})
 	s := newTestServer(Options{
-		Recommendations: schedule.New(schedule.Deps{Store: repo, Reader: reader, Settings: settings, Configured: true}),
+		Recommendations: schedule.New(schedule.Deps{Store: repo, Reader: reader, Settings: settings, Configured: func() bool { return true }}),
 		Members:         member.NewService(library.NewMemberRepository(db)),
 	})
 	if _, err := library.NewMemberRepository(db).Create(ctx, "Sam", ""); err != nil {

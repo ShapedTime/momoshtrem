@@ -150,7 +150,9 @@ func newIntegration(t *testing.T, db *library.DB, srv *fake.Server, members Memb
 			Settings: library.NewMemberRepository(db).TraktSettingsFor(memberID), Trakt: connected{}}), taste
 	}
 	runner := runs.NewRunner(runs.Deps{
-		AI:     aicore.New(aicore.Config{APIKey: "test-key", Recorder: ledger, Options: srv.Options()}),
+		AI: func() runs.AI {
+			return aicore.New(aicore.Config{APIKey: "test-key", Recorder: ledger, Options: srv.Options()})
+		},
 		Budget: ledger, Settings: settings,
 		Members: func(memberID int64) runs.Member {
 			profiles, taste := builder(memberID)
@@ -161,12 +163,12 @@ func newIntegration(t *testing.T, db *library.DB, srv *fake.Server, members Memb
 		TMDB: movieDetails{}, Store: repo,
 	})
 	s := New(Deps{
-		Store: repo, Runner: runner, Settings: settings, Budget: ledger, Configured: true, Members: members,
+		Store: repo, Runner: runner, Settings: settings, Budget: ledger, Configured: func() bool { return true }, Members: members,
 		History: func(memberID int64) History {
 			profiles, _ := builder(memberID)
 			return profiles
 		},
-		Reader: runs.NewReader(runs.ReaderDeps{Store: repo, Settings: settings, Configured: true,
+		Reader: runs.NewReader(runs.ReaderDeps{Store: repo, Settings: settings, Configured: func() bool { return true },
 			Titles: func(memberID int64) runs.Titles { return library.NewTasteRepository(db).ForMember(memberID) }}),
 	})
 	if err := s.Start(context.Background()); err != nil {

@@ -74,10 +74,13 @@ func newHarnessWith(t *testing.T, store ask.Store, o harnessOpts, script ...fake
 		TMDB:         testTMDB,
 		ForMember:    h.forMember,
 		WriteTimeout: o.writeTimeout,
+		Runner:       func() ask.Runner { return nil },
 	}
 	if !o.noKey {
 		opts := append(h.api.Options(), option.WithHTTPClient(&http.Client{Transport: h.upstream}))
-		deps.Runner = aicore.New(aicore.Config{APIKey: "test-key", Recorder: h.recorder, Options: opts})
+		deps.Runner = func() ask.Runner {
+			return aicore.New(aicore.Config{APIKey: "test-key", Recorder: h.recorder, Options: opts})
+		}
 	}
 	h.svc = ask.New(deps)
 	h.members = member.NewService(newHousehold())

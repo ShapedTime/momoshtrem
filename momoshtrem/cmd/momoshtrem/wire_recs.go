@@ -69,7 +69,8 @@ type recsMember struct {
 // installs its hooks with setters, since their owners are built in main
 // before this runs: the first_sync trigger on each member's Trakt sync
 // (SetOnImported), the title pages' reasons on the catalog (SetReasons), the usage
-// page's part (SetRecs), rescheduling on a settings change (SetOnChange), and
+// page's part (SetRecs), rescheduling when the settings (SetOnChange) or
+// the Anthropic key (Keys.OnChange) change, and
 // stopping a removed member's run (OnRemoving, after their Trakt is forgotten).
 func wireRecs(d aiDeps, core *aiCore, opts *api.Options) *recsWiring {
 	connection := func(memberID int64) profile.Connection {
@@ -91,6 +92,7 @@ func wireRecs(d aiDeps, core *aiCore, opts *api.Options) *recsWiring {
 	opts.Recommendations = w.scheduler
 	core.settings.SetRecs(w.scheduler)
 	core.settings.SetOnChange(w.scheduler.Reschedule)
+	core.keys.OnChange(w.scheduler.Reschedule)
 	if d.catalog != nil {
 		d.catalog.SetReasons(w.scheduler)
 	}
@@ -111,13 +113,14 @@ func wireRecs(d aiDeps, core *aiCore, opts *api.Options) *recsWiring {
 // connected.
 func newRecsWiring(d aiDeps, core *aiCore, connection func(memberID int64) profile.Connection) *recsWiring {
 	w := &recsWiring{d: d, trakt: connection, runs: library.NewRecRunRepository(d.db)}
-	// A nil *aicore.Client in the interface would look set.
-	var ai runs.AI
-	if core.client != nil {
-		ai = core.client
-	}
 	w.runner = runs.NewRunner(runs.Deps{
-		AI:       ai,
+		AI: func() runs.AI {
+			// A nil *aicore.Client in the interface would look set.
+			if client := core.client(); client != nil {
+				return client
+			}
+			return nil
+		},
 		Budget:   core.ledger,
 		Settings: d.settings,
 		Members: func(memberID int64) runs.Member {
@@ -134,7 +137,7 @@ func newRecsWiring(d aiDeps, core *aiCore, connection func(memberID int64) profi
 			return library.NewTasteRepository(d.db).ForMember(memberID)
 		},
 		Library:    d.libraryStates(),
-		Configured: ai != nil,
+		Configured: core.keys.Configured,
 	})
 	w.scheduler = schedule.New(schedule.Deps{
 		Store:    w.runs,
@@ -146,7 +149,7 @@ func newRecsWiring(d aiDeps, core *aiCore, connection func(memberID int64) profi
 			return w.member(memberID).profiles
 		},
 		Members:    recsMembers{members: d.members, trakt: d.trakt},
-		Configured: ai != nil,
+		Configured: core.keys.Configured,
 	})
 	return w
 }

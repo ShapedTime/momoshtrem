@@ -12,9 +12,10 @@
 //   - classifier_mode ai_always: Scope(rules, true), every main video.
 //   - a user's re-check: the episode files the user hasn't decided (all of
 //     them, or the pending and conflicting ones), with the user's hint.
-//   - rules_only, classifier_enabled off, or no ANTHROPIC_API_KEY: never.
-//     New returns nil without a key; the caller keeps
-//     identify.NoopResolver and reports ai_available false.
+//   - rules_only, classifier_enabled off, or no Anthropic key: never.
+//     New returns nil without a key. The service uses Live, whose key can
+//     be set in Settings: without one it answers nothing, and the caller
+//     reports ai_available false.
 //
 // An empty Scope means Scope(rules, false). Non-video files are never
 // asked about.

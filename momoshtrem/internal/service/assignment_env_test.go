@@ -134,6 +134,14 @@ func (f *fakeResolver) Resolve(_ context.Context, in identify.ResolveInput) (ide
 	return f.out, f.err
 }
 
+// liveResolver is a resolver whose key comes and goes.
+type liveResolver struct {
+	*fakeResolver
+	on bool
+}
+
+func (l *liveResolver) Available() bool { return l.on }
+
 // fakeCatalogSource serves fixed TMDB extras.
 type fakeCatalogSource struct {
 	titles    []tmdb.AlternativeTitle

@@ -76,7 +76,7 @@ func ptr[T any](v T) *T { return &v }
 
 func TestSettings(t *testing.T) {
 	store := &fakeSettings{settings: library.DefaultAISettings()}
-	s := New(store, &fakeUsage{}, true)
+	s := New(store, &fakeUsage{}, func() bool { return true })
 	got, err := s.AISettings(context.Background())
 	want := recommend.Settings{
 		RecEnabled: true, RecModel: recommend.ModelOpus, RecSchedule: recommend.ScheduleNightly, MonthlyBudgetUSD: ptr(15.0),
@@ -116,7 +116,7 @@ func TestUsage(t *testing.T) {
 	now := time.Date(2026, 11, 1, 1, 30, 0, 0, tokyo) // still October in UTC
 	ctx := context.Background()
 	newService := func(settings library.AISettings, usage *fakeUsage) *Service {
-		s := New(&fakeSettings{settings: settings}, usage, true)
+		s := New(&fakeSettings{settings: settings}, usage, func() bool { return true })
 		s.now = func() time.Time { return now }
 		return s
 	}
@@ -208,7 +208,7 @@ func TestUsage(t *testing.T) {
 // a failed one doesn't.
 func TestSetOnChange(t *testing.T) {
 	store := &fakeSettings{settings: library.DefaultAISettings()}
-	s := New(store, &fakeUsage{}, true)
+	s := New(store, &fakeUsage{}, func() bool { return true })
 	if _, err := s.UpdateAISettings(context.Background(), recommend.SettingsPatch{RecSchedule: ptr("weekly")}); err != nil {
 		t.Fatal(err) // no hook yet
 	}

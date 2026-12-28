@@ -106,7 +106,8 @@ jackett:
 #   username: ""
 #   password: ""
 
-# AI classifier and recommendations (optional; disabled when empty)
+# AI classifier and recommendations (optional). A key saved in Settings › AI &
+# picks wins over this one; with neither, they're off.
 # ai:
 #   anthropic_api_key: ""
 #   recs_debug: false   # dev only: GET /api/recommendations/debug/profile

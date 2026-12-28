@@ -428,6 +428,15 @@ func TestReclassify_Refused(t *testing.T) {
 	if err := noAI.Reclassify(ctx, r.id, ReclassifyRequest{Scope: RecheckAll}); !errors.Is(err, ErrAIUnavailable) {
 		t.Errorf("without a resolver = %v", err)
 	}
+	live := &liveResolver{fakeResolver: &fakeResolver{}}
+	noKey := r.service(JobDeps{Resolver: live})
+	if err := noKey.Reclassify(ctx, r.id, ReclassifyRequest{Scope: RecheckAll}); !errors.Is(err, ErrAIUnavailable) {
+		t.Errorf("while the resolver has no key = %v", err)
+	}
+	settings, job := library.DefaultAISettings(), &library.AssignmentJob{MediaType: library.JobTV, ShowID: &r.showID}
+	if live.on = true; !noKey.aiAvailable(settings, job) {
+		t.Error("a key set later doesn't make the AI available")
+	}
 	r.setAI(`{"classifier_enabled": false}`)
 	if err := r.svc.Reclassify(ctx, r.id, ReclassifyRequest{Scope: RecheckAll}); !errors.Is(err, ErrAIUnavailable) {
 		t.Errorf("classifier off = %v", err)

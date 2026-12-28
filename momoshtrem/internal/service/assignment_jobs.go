@@ -442,10 +442,14 @@ func (s *JobService) aiSettings(ctx context.Context) library.AISettings {
 	return settings
 }
 
-// resolverConfigured reports whether a real AI resolver is wired in.
+// resolverConfigured reports whether a real AI resolver is wired in and,
+// when it can come and go, available now.
 func (s *JobService) resolverConfigured() bool {
 	if s.resolver == nil {
 		return false
+	}
+	if live, ok := s.resolver.(identify.LiveResolver); ok {
+		return live.Available()
 	}
 	_, noop := s.resolver.(identify.NoopResolver)
 	return !noop

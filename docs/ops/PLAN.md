@@ -36,7 +36,7 @@
 | D3 | **Deploys run from the Mac over SSH; GitHub never reaches the VM** | CI checks PRs and publishes images for every `main` commit. `ops/deploy/deploy.sh` deploys a chosen commit (§8). The repo is public, so no workflow can touch the VM and GitHub holds no deploy secret: no Deploy workflow, no self-hosted runner (fork PRs could run code on it), no inbound ports. Changed on 2026-10-15 (#38), replacing a GitHub Deploy button and a pull timer on the VM. |
 | D4 | **Ansible** configures the VM, run from the Mac | The VM itself is created by hand in Proxmox from a documented spec. The Proxmox host is out of scope. |
 | D5 | **Build a fresh VM and cut over** | Reversed on 2026-10-15 (#42): the as-is inventory found too much to fix in place. The new VM is created by hand from [`VM.md`](VM.md), configured by Ansible and deployed from scratch, and the data is copied across. It keeps its own IP, 192.168.0.99: at cutover the router forwards (36911, and 443 since #19) move to it, and the old VM keeps the .81 reservation. The old VM stays, stopped, as the way back until the new one is proven. The user takes Proxmox snapshots by hand before risky steps. |
-| D6 | **Secrets live only on the VM** and in the encrypted backup | `.env` is managed by hand on the VM. Secrets never go in the repo or in GitHub, and there is no Ansible Vault. The break-glass values the VM can't hold live in the user's password manager (§7). |
+| D6 | **Secrets live only on the VM** and in the encrypted backup | `.env` is managed by hand on the VM. Since #287 the Anthropic key can instead be saved in Settings: it's in Postgres, encrypted with `.env`'s `SECRET_KEY`. Secrets never go in the repo or in GitHub, and there is no Ansible Vault. The break-glass values the VM can't hold live in the user's password manager (§7). |
 | D7 | **Images live on GHCR, tagged by the full commit SHA** | The images are public, since the code is public anyway. Tags are immutable, and the VM never builds. |
 | D8 | Keep **pgAdmin** (LAN only). **Don't publish Jackett or metrics to the LAN** | compose publishes them on the VM's loopback only (`127.0.0.1:9117` and `127.0.0.1:9090`, and the web app's `127.0.0.1:3000` since #19), so an SSH tunnel reaches them: `ssh -L 9117:localhost:9117 momoshtrem-v2`. FlareSolverr (#106) isn't published at all: only Jackett calls it, at `http://flaresolverr:8191` on the compose network. |
 | D9 | **Go-live happens at cutover** | The first deploy is current `main` (v2). The old VM went down before #35 and #38 existed (§9), so it's deployed by hand and protected by the #33 copy and a Proxmox snapshot. Later deploys use `ops/deploy/deploy.sh`, behind its pre-deploy dump and the B2 backup (#35). |
@@ -104,7 +104,7 @@ Taken read-only on 2026-10-14. #33 records the full setup as it is today in `doc
 | State | Where today | Class | Notes |
 |---|---|---|---|
 | Postgres library | `pgdata` | **Critical** | Back it up as a logical dump (`pg_dump`), never as the raw data directory. |
-| `.env` | checkout root | **Critical** | Holds all the secrets (D6), and exists only here and in the backup. |
+| `.env` | checkout root | **Critical** | Holds the secrets (D6), and exists only here and in the backup. Without its `SECRET_KEY` the ones in Postgres can't be read. |
 | Jackett `/config` | `/mnt/data/3/jackett` | **Critical** | The indexer setup, and the FlareSolverr URL and max timeout (`ServerConfig.json`, #106). Its API key must match `JACKETT_API_KEY`, so restore the two together. |
 | momoshtrem `config.yaml` | `.../momoshtrem/config` | Back up | Tuning: ports, metrics. The cache's limit isn't here since #200: Settings › Storage keeps it in Postgres (`app_settings`). |
 | Downloaded subtitles | `.../data/data/subtitles` | Back up | DB rows point at these files, and downloading them again uses up OpenSubtitles quota. |
@@ -137,9 +137,9 @@ At cutover (#42), the old VM is the only way back to the old version, because `e
 
 ## 7. Secrets and break-glass
 
-- **`.env` on the VM is the only source of app secrets** (D6). `.env.example` lists every variable, with a comment saying what it is and where to regenerate it: TMDB, Jackett, OpenSubtitles, Trakt, Anthropic, or `openssl rand`.
+- **`.env` on the VM holds the app secrets** (D6). The one exception is the Anthropic key, which can be saved in Settings › AI & picks (#287): it's stored in Postgres encrypted, wins over `.env`'s, and so is in every database dump as ciphertext. `.env.example` lists every variable, with a comment saying what it is and where to regenerate it: TMDB, Jackett, OpenSubtitles, Trakt, Anthropic, or `openssl rand`.
   - `POSTGRES_PASSWORD` only takes effect when the database is first created.
-  - `SECRET_KEY` encrypts the stored Trakt tokens, so it has to travel with the DB.
+  - `SECRET_KEY` encrypts the stored Trakt tokens and the saved Anthropic key, so it has to travel with the DB. A dump and `.env` together give both away: keep them only on the VM and in the encrypted backup.
 - **The password manager holds what the VM can't**: the backup repository password, the B2 key ID and secret, the bucket name, and the Healthchecks.io login. With these plus the repo, a rebuild can start from nothing.
 - **Ansible asks for the sudo password at run time.** It is never stored in the repo.
   - An agent can't answer the prompt. When an agent runs the playbook, the user may put the password in a gitignored file for that session only, and delete it afterwards ([`HOST.md`](HOST.md) §2).

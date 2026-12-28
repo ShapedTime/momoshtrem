@@ -102,9 +102,11 @@ type Member struct {
 
 // Deps are what Ask is built from.
 type Deps struct {
-	// Runner is nil without ANTHROPIC_API_KEY: asking answers
-	// recommend.ErrUnavailable, and threads still read.
-	Runner   Runner
+	// Runner gives what runs a turn, on the Anthropic key of the moment;
+	// nil without one: asking answers recommend.ErrUnavailable, and threads
+	// still read. A turn asks once, as it starts, so changing the key
+	// doesn't touch a turn in flight.
+	Runner   func() Runner
 	Budget   Budget
 	Store    Store
 	Settings Settings
@@ -297,7 +299,8 @@ func (s *Service) AsksToday(ctx context.Context, dayStart time.Time) (int, error
 // (the client went away) the turn ends cancelled, with what it spent
 // recorded, and frees the member's slot at once.
 func (s *Service) Ask(ctx context.Context, req recommend.AskRequest) (<-chan recommend.Event, error) {
-	if s.d.Runner == nil || s.isClosed() {
+	runner := s.d.Runner()
+	if runner == nil || s.isClosed() {
 		return nil, recommend.ErrUnavailable
 	}
 	memberID, err := member.Require(ctx)
@@ -344,7 +347,7 @@ func (s *Service) Ask(ctx context.Context, req recommend.AskRequest) (<-chan rec
 		return nil, &recommend.LimitError{Code: recommend.CodeAskLimit, ResetsAt: nextDay}
 	}
 
-	t := &turn{s: s, member: memberID, parts: s.member(memberID), message: message, started: now, tracker: newTracker()}
+	t := &turn{s: s, runner: runner, member: memberID, parts: s.member(memberID), message: message, started: now, tracker: newTracker()}
 	if err := s.prepare(ctx, t, thread); err != nil {
 		return nil, err
 	}

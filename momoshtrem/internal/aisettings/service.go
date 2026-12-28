@@ -2,7 +2,7 @@
 // settings and usage"; the AI core, #154): GET/PUT /settings/ai on
 // app_settings key "ai", shared with the classifier, and GET
 // /settings/ai/usage from ai_usage, for the server-local month. Both work
-// without ANTHROPIC_API_KEY.
+// without an Anthropic key.
 //
 // The usage page's picks and Ask parts come from reporters the slices that
 // own them set: the picks (R2, #157) with SetRecs, Ask (R3, #158) with
@@ -61,7 +61,7 @@ type AskReporter interface {
 type Service struct {
 	settings   SettingsStore
 	usage      UsageStore
-	configured bool
+	configured func() bool
 	now        func() time.Time
 	log        *slog.Logger
 
@@ -71,9 +71,9 @@ type Service struct {
 	onChange func()
 }
 
-// New serves the settings and the usage; configured says whether
-// ANTHROPIC_API_KEY is set.
-func New(settings SettingsStore, usage UsageStore, configured bool) *Service {
+// New serves the settings and the usage; configured says whether there's
+// an Anthropic key now (aicore.Keys).
+func New(settings SettingsStore, usage UsageStore, configured func() bool) *Service {
 	return &Service{
 		settings: settings, usage: usage, configured: configured, now: time.Now,
 		log: slog.With("component", "ai-settings"),
@@ -172,7 +172,7 @@ func (s *Service) AIUsage(ctx context.Context) (*recommend.UsageReport, error) {
 	}
 
 	report := &recommend.UsageReport{
-		Configured:    s.configured,
+		Configured:    s.configured(),
 		Month:         monthStart.Format("2006-01"),
 		ResetsAt:      next,
 		BudgetUSD:     settings.MonthlyBudgetUSD,

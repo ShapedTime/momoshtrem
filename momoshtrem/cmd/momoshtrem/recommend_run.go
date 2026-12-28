@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/shapedtime/momoshtrem/internal/aicore"
-	"github.com/shapedtime/momoshtrem/internal/aisettings"
 	"github.com/shapedtime/momoshtrem/internal/config"
 	"github.com/shapedtime/momoshtrem/internal/library"
 	"github.com/shapedtime/momoshtrem/internal/member"
@@ -90,12 +89,16 @@ func runRecommend(cfg *config.Config, db *library.DB, f recommendRunFlags) int {
 	memberID := who.ID
 	settingsRepo := library.NewSettingsRepository(db)
 	aiStore := library.NewAIStore(db)
-	ledger := aicore.NewLedger(aiStore, settingsRepo)
-	client := aicore.New(aicore.Config{APIKey: cfg.AI.AnthropicAPIKey, Recorder: ledger})
-	core := &aiCore{client: client, ledger: ledger, settings: aisettings.New(settingsRepo, aiStore, client != nil)}
+	keys, err := newKeys(ctx, cfg, db) // the one saved in Settings, else the env's
+	if err != nil {
+		slog.Error("Couldn't read the saved Anthropic key", "error", err)
+		return 1
+	}
 	tmdbClient := tmdb.NewClient(cfg.TMDB.APIKey, tmdb.WithLanguage(cfg.TMDB.Language), tmdb.WithRateLimit(float64(cfg.TMDB.RPS)))
-	d := aiDeps{cfg: cfg, db: db, settings: settingsRepo, aiStore: aiStore,
+	d := aiDeps{cfg: cfg, keys: keys, db: db, settings: settingsRepo, aiStore: aiStore,
 		tmdb: tmdb.NewCached(tmdbClient, library.NewTMDBCacheRepository(db))}
+	core := newAICore(d)
+	client := core.client()
 
 	auth, err := library.NewTraktAuthRepository(db).ForMember(memberID).Get(ctx)
 	if err != nil {
@@ -114,7 +117,7 @@ func runRecommend(cfg *config.Config, db *library.DB, f recommendRunFlags) int {
 		return recommendDryRun(ctx, os.Stdout, w, client, who, settings.RecModel, settings.RecEnabled)
 	}
 	if client == nil {
-		slog.Error("ANTHROPIC_API_KEY is required for a run (try -dry-run without one)")
+		slog.Error("A run needs an Anthropic key: save one in Settings › AI & picks, or set ANTHROPIC_API_KEY (try -dry-run without one)")
 		return 1
 	}
 	if !settings.RecEnabled {
@@ -199,7 +202,7 @@ func recommendDryRun(ctx context.Context, out io.Writer, w *recsWiring, client *
 	fmt.Fprintf(out, "  effort:           %s; caps: %d calls, %d tokens, $%.2f, %d tool calls, %d web searches, %s\n",
 		prep.Request.Effort, runs.Caps.Calls, runs.Caps.Tokens, runs.Caps.CostUSD, runs.Caps.ToolCalls, runs.Caps.WebSearches, runs.Timeout)
 	if client == nil {
-		fmt.Fprintf(out, "  input tokens:     not counted: count_tokens needs ANTHROPIC_API_KEY (it's free)\n")
+		fmt.Fprintf(out, "  input tokens:     not counted: count_tokens needs an Anthropic key (it's free)\n")
 		return 0
 	}
 	tokens, err := client.CountTokens(ctx, prep.Request)

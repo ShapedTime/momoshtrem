@@ -18,7 +18,7 @@ import (
 func TestAISettings_Integration(t *testing.T) {
 	db := openRerunDB(t)
 	store := library.NewAIStore(db)
-	s := newTestServer(Options{AISettings: aisettings.New(library.NewSettingsRepository(db), store, true)})
+	s := newTestServer(Options{AISettings: aisettings.New(library.NewSettingsRepository(db), store, func() bool { return true })})
 
 	defaults := `{"rec_enabled":true,"rec_model":"claude-opus-5-5","rec_schedule":"nightly","monthly_budget_usd":15,` +
 		`"classifier_enabled":true,"classifier_model":"claude-haiku-5-5","auto_apply_high_confidence":true}`

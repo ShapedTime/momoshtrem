@@ -18,7 +18,7 @@ import (
 
 // Recommendations serves the picks (PLAN §6 "Recommendations (R1–R3)"):
 // /recommendations/home, refresh and runs (R2, #157). Once wired it's
-// always set, with or without ANTHROPIC_API_KEY: /home then answers
+// always set, with or without an Anthropic key: /home then answers
 // configured: false and refresh recommend.ErrUnavailable.
 type Recommendations interface {
 	// Home is the newest succeeded run's shelves and the day's hero picks,
@@ -237,7 +237,7 @@ func recsErrorResponse(c *gin.Context, err error) {
 		}
 		limitResponse(c, limit.Code, msg, limit.ResetsAt)
 	case errors.Is(err, recommend.ErrUnavailable):
-		errorResponse(c, http.StatusServiceUnavailable, "AI isn’t set up: set ANTHROPIC_API_KEY.")
+		errorResponse(c, http.StatusServiceUnavailable, "There’s no Anthropic key. Add one in Settings › AI & picks.")
 	case errors.Is(err, recommend.ErrDisabled):
 		errorCodeResponse(c, http.StatusConflict, CodeRecsDisabled, "Personal picks are off. Turn them on in Settings › AI & picks.")
 	case errors.Is(err, recommend.ErrNoHistory):

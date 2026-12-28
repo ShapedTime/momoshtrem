@@ -65,11 +65,16 @@ func TestWireAsk(t *testing.T) {
 		t.Fatal(err)
 	}
 	me, other := member.WithID(ctx, 1), member.WithID(ctx, sam.ID)
-	d := aiDeps{cfg: config.DefaultConfig(), db: db, settings: library.NewSettingsRepository(db), aiStore: library.NewAIStore(db),
+	keys, err := newKeys(ctx, config.DefaultConfig(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := aiDeps{cfg: config.DefaultConfig(), keys: keys, db: db, settings: library.NewSettingsRepository(db), aiStore: library.NewAIStore(db),
 		members: members}
 	var opts api.Options
 	core := wireAI(d, &opts)
 	recs := wireRecs(d, core, &opts)
+	defer recs.Close()
 	ask := wireAsk(d, core, recs, &opts)
 	defer ask.Close()
 

@@ -231,7 +231,7 @@ type RunDetail struct {
 // it's {enabled: false} with everything else empty; Configured tells the
 // two apart (Ask needs only the key).
 type Home struct {
-	Configured bool         `json:"configured"` // ANTHROPIC_API_KEY is set
+	Configured bool         `json:"configured"` // there's an Anthropic key, saved or from the env
 	Enabled    bool         `json:"enabled"`    // configured and rec_enabled
 	Run        *RunSummary  `json:"run"`        // the newest succeeded run; null before the first
 	ActiveRun  *RunProgress `json:"active_run"` // the queued or running run

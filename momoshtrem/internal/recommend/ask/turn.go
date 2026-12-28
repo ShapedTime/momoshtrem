@@ -23,7 +23,8 @@ const (
 // turn's goroutine, in order; only the cancel watcher runs beside them, and
 // it touches nothing but the outcome, the store and the slot.
 type turn struct {
-	s *Service
+	s      *Service
+	runner Runner
 	// member is whose turn it is, and parts their titles and tools.
 	member  int64
 	parts   Member
@@ -71,7 +72,7 @@ func (t *turn) run() {
 
 	t.send(recommend.Event{Name: recommend.EventStart, Data: recommend.StartEvent{
 		ThreadID: t.thread.ID, TurnID: t.turnID, Title: t.thread.Title}})
-	res, err := t.s.d.Runner.Run(t.ctx, t.req)
+	res, err := t.runner.Run(t.ctx, t.req)
 	close(t.stop)
 	t.end(res, err)
 }

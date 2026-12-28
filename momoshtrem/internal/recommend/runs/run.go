@@ -118,8 +118,10 @@ type Member struct {
 
 // Deps are what a Runner needs.
 type Deps struct {
-	// AI runs the loop; nil without ANTHROPIC_API_KEY (a run then fails).
-	AI       AI
+	// AI gives what runs the loop, on the Anthropic key of the moment; nil
+	// without one (a run then fails). A run asks once, as it starts, so
+	// changing the key doesn't touch a run in flight.
+	AI       func() AI
 	Budget   aicore.Budget
 	Settings Settings
 	// Members are a member's parts (recsWiring.member), built for each
@@ -195,8 +197,9 @@ func (r *Runner) Execute(parent context.Context, run library.RecRun) (Outcome, e
 	}
 
 	// Before it starts: the request, the budget, the history.
-	if r.d.AI == nil {
-		return fail("AI isn't set up: set ANTHROPIC_API_KEY.", recommend.ErrUnavailable, nil)
+	ai := r.d.AI()
+	if ai == nil {
+		return fail("There's no Anthropic key. Add one in Settings › AI & picks.", recommend.ErrUnavailable, nil)
 	}
 	settings, err := r.d.Settings.AISettings(ctx)
 	if err != nil {
@@ -282,7 +285,7 @@ func (r *Runner) Execute(parent context.Context, run library.RecRun) (Outcome, e
 			log.Warn("Failed to sum the run's usage", "error", err)
 		}
 	}
-	res, err := r.d.AI.Run(ctx, req)
+	res, err := ai.Run(ctx, req)
 	usage := res.Usage
 	// Stopping at the web search cap is stopping short too: the searches
 	// are spent, the shelves aren't written.
@@ -308,7 +311,7 @@ func (r *Runner) Execute(parent context.Context, run library.RecRun) (Outcome, e
 			next.Messages, next.Caps = msgs, left
 			prior = usage
 			var more *aicore.Result
-			more, err = r.d.AI.Run(ctx, next)
+			more, err = ai.Run(ctx, next)
 			usage = usage.Add(more.Usage)
 		}
 	}
