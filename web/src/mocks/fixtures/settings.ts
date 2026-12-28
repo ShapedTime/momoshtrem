@@ -1,5 +1,6 @@
 import type {
   AiFeature,
+  AiKeyStatus,
   AiSettings,
   AiSettingsPatch,
   QualityProfile,
@@ -54,8 +55,48 @@ export function resetMockAiSettings(): void {
   aiSettings = undefined;
 }
 
-/** ANTHROPIC_API_KEY is set: everywhere but `ai-off`. */
-export const aiConfigured = (): boolean => scenario() !== 'ai-off';
+/**
+ * The page's Anthropic key (#287), as its status: like the backend, the mock keeps no part of a key it's
+ * given. Saved in Settings unless a scenario says otherwise; removing it goes back to the env's, which only
+ * `ai-key-env` has.
+ */
+let aiKey: { from: MockScenario | null; value: AiKeyStatus } | undefined;
+
+const AI_KEY_SAVED_AT = '2026-10-02T19:30:00Z';
+const envSource = (from: MockScenario | null) => (from === 'ai-key-env' ? 'env' : 'none');
+
+function startingAiKey(from: MockScenario | null): AiKeyStatus {
+  const none: AiKeyStatus = { source: envSource(from), updated_at: null, can_store: from !== 'ai-key-no-secret', unreadable: false };
+  if (from === 'ai-off' || from === 'ai-key-env' || from === 'ai-key-no-secret') return none;
+  if (from === 'ai-key-unreadable') return { ...none, updated_at: AI_KEY_SAVED_AT, unreadable: true };
+  return { ...none, source: 'saved', updated_at: AI_KEY_SAVED_AT };
+}
+
+export function mockAiKey(): AiKeyStatus {
+  const from = scenario();
+  if (!aiKey || aiKey.from !== from) aiKey = { from, value: startingAiKey(from) };
+  return aiKey.value;
+}
+
+/** PUT /settings/ai/key, once the key is tested. */
+export function saveMockAiKey(now = Date.now()): AiKeyStatus {
+  aiKey = { from: scenario(), value: { source: 'saved', updated_at: new Date(now).toISOString(), can_store: true, unreadable: false } };
+  return aiKey.value;
+}
+
+export function removeMockAiKey(): AiKeyStatus {
+  const from = scenario();
+  aiKey = { from, value: { ...mockAiKey(), source: envSource(from), updated_at: null, unreadable: false } };
+  return aiKey.value;
+}
+
+/** Tests: back to the scenario's key. */
+export function resetMockAiKey(): void {
+  aiKey = undefined;
+}
+
+/** There's an Anthropic key: picks, Ask and the mapping AI are on. */
+export const aiConfigured = (): boolean => mockAiKey().source !== 'none';
 
 /**
  * This month's spend before the page did anything (the design's Settings ›

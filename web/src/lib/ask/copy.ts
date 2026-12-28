@@ -139,7 +139,7 @@ function failureProblem(failure: AskFailure, context: AskProblemContext): AskPro
         icon: 'setup',
         tone: 'calm',
         title: 'Ask momoshtrem isn’t set up',
-        body: 'It needs an Anthropic API key (ANTHROPIC_API_KEY) on the server. Your library, torrents and Infuse work without it.',
+        body: 'It needs an Anthropic API key: add one in Settings › AI & picks. Your library, torrents and Infuse work without it.',
         actions: ['settings'],
       };
     case 'not_found':

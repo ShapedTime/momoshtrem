@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { ApiError, apiJson, isApiError } from '../client';
-import type { AiSettings, AiSettingsPatch, AiUsage, LimitBelowCommittedDetails, StorageSettings, StorageSettingsPatch } from '../contract';
+import type { AiKeyStatus, AiSettings, AiSettingsPatch, AiUsage, LimitBelowCommittedDetails, StorageSettings, StorageSettingsPatch } from '../contract';
 
 /**
  * AI settings and usage (PLAN §6 "Recommendations (R1–R3)"; #9), and storage
@@ -9,6 +9,7 @@ import type { AiSettings, AiSettingsPatch, AiUsage, LimitBelowCommittedDetails, 
 export const settingsKeys = {
   ai: ['settings', 'ai'] as const,
   aiUsage: ['settings', 'ai', 'usage'] as const,
+  aiKey: ['settings', 'ai', 'key'] as const,
   storage: ['settings', 'storage'] as const,
 };
 
@@ -17,6 +18,15 @@ export const settingsApi = {
   /** Partial: send only what changed. 422 names the field (`ApiError.field`). Answers every setting. */
   putAi: (patch: AiSettingsPatch) => apiJson<AiSettings>('/api/settings/ai', { method: 'PUT', json: patch }),
   aiUsage: () => apiJson<AiUsage>('/api/settings/ai/usage'),
+  aiKey: () => apiJson<AiKeyStatus>('/api/settings/ai/key'),
+  /**
+   * Tested with Anthropic, then saved; it applies at once. An error saves nothing: 422 on `api_key` (Anthropic
+   * refuses it), 502 `anthropic_unavailable` (it couldn't be tested), 503 (no SECRET_KEY). Call it through
+   * useSaveAiKey, which keeps the key out of the mutation cache.
+   */
+  putAiKey: (api_key: string) => apiJson<AiKeyStatus>('/api/settings/ai/key', { method: 'PUT', json: { api_key } }),
+  /** Back to the server's ANTHROPIC_API_KEY, if there is one. */
+  deleteAiKey: () => apiJson<AiKeyStatus>('/api/settings/ai/key', { method: 'DELETE' }),
   storage: () => apiJson<StorageSettings>('/api/settings/storage'),
   /**
    * Partial: send only what changed (nested objects merge, `windows` is replaced whole), and
@@ -29,6 +39,8 @@ export const settingsApi = {
 };
 
 export const aiSettingsQuery = () => queryOptions({ queryKey: settingsKeys.ai, queryFn: settingsApi.ai });
+
+export const aiKeyQuery = () => queryOptions({ queryKey: settingsKeys.aiKey, queryFn: settingsApi.aiKey });
 
 /** Polls every 3 s while a recommendation run is active ("Run now"), never in a hidden tab. */
 export const aiUsageQuery = () =>

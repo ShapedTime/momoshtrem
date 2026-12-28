@@ -40,6 +40,13 @@
   .set-card-foot { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--line-1); }
   @media (min-width: 640px) { .set-card-foot { padding: var(--sp-3) var(--sp-5); } }
 
+  /* ---- AI: the Claude API key (#287) --------------------------------------- */
+  .set-key-form { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2) var(--sp-4) var(--sp-4); }
+  .set-row + .set-key-form { padding-top: var(--sp-4); border-top: 1px solid var(--line-1); }
+  .set-key-form .input { font-family: var(--font-mono); }
+  .set-key-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
+  @media (min-width: 640px) { .set-key-form { padding-inline: var(--sp-5); padding-bottom: var(--sp-5); } }
+
   /* ---- Trakt: not connected ---------------------------------------------- */
   .set-trakt-off {
     display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); padding: var(--sp-5); border-radius: inherit;

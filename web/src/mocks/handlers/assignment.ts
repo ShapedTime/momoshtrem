@@ -28,6 +28,7 @@ import {
 } from '../fixtures/assignment';
 import { findTitle } from '../fixtures/catalog';
 import { onEpisodeFile } from '../fixtures/downloads';
+import { aiConfigured } from '../fixtures/settings';
 import { TORRENTS } from '../fixtures/torrents';
 import { assignMovieRelease, episodeFile, episodeFileKind, findByLibraryId, libraryKey, showEpisodes } from '../fixtures/titles';
 import { HOLD_STEPS, heldStep, scenario } from '../scenario';
@@ -87,7 +88,7 @@ const HINT_MAX = 500;
 function aiAvailable(mediaType: MediaType, libraryId: number | null): boolean {
   if (mediaType === 'movie') return false;
   const mode = libraryRow(mediaType, libraryId)?.row.settings.classifier_mode;
-  return scenario() !== 'ai-off' && mockAiSettings().classifier_enabled && mode !== 'rules_only';
+  return aiConfigured() && mockAiSettings().classifier_enabled && mode !== 'rules_only';
 }
 
 /** A job whose title was removed is gone too (ON DELETE CASCADE). */

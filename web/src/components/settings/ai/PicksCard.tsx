@@ -24,7 +24,7 @@ interface PicksCardProps {
   saved: AiSettings;
   /** Undefined while it loads or when it failed: the help leaves the run out, and the cards the estimates. */
   usage: AiUsage | undefined;
-  /** ANTHROPIC_API_KEY is set; without it every control here is off. */
+  /** There's an Anthropic key; without one every control here is off. */
   configured: boolean;
   now: number;
   onChange: (next: Partial<AiDraft>) => void;
